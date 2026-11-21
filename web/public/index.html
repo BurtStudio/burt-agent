@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Burt</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script>
+      // Apply saved theme and language before first paint (no flash).
+      (function () {
+        try {
+          var t = localStorage.getItem("burt-theme") || "system";
+          var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          var l = localStorage.getItem("burt-lang");
+          if (l) document.documentElement.lang = l;
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs/editor/editor.main.css" />
+    <link rel="stylesheet" href="./assets/fonts/fonts.css" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <nav class="rail" aria-label="Main" data-i18n-aria="nav.main">
+        <a class="rail-logo" href="#workspace" aria-label="Burt">
+          <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
+            <circle cx="32" cy="7" r="3.5" class="logo-bg"></circle>
+            <rect x="30" y="8" width="4" height="9" rx="2" class="logo-bg"></rect>
+            <rect x="4" y="29" width="4" height="12" rx="2" class="logo-bg"></rect>
+            <rect x="56" y="29" width="4" height="12" rx="2" class="logo-bg"></rect>
+            <rect x="9" y="16" width="46" height="38" rx="17" class="logo-bg"></rect>
+            <rect x="21" y="29" width="7" height="11" rx="3" class="logo-fg"></rect>
+            <rect x="36" y="29" width="7" height="11" rx="3" class="logo-fg"></rect>
+          </svg>
+        </a>
+        <a class="rail-btn" href="#workspace" data-view="workspace">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          <span data-i18n="nav.workspace">工作台</span>
+        </a>
+        <a class="rail-btn" href="#tasks" data-view="tasks">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"></rect><rect x="10" y="4" width="5" height="10" rx="1.5"></rect><rect x="17" y="4" width="4" height="13" rx="1.5"></rect></svg>
+          <span data-i18n="nav.tasks">任务</span>
+        </a>
+        <a class="rail-btn" href="#groups" data-view="groups">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><circle cx="17" cy="9" r="2.5"></circle><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"></path><path d="M15 14.5c3 0 6 1.5 6 4.5"></path></svg>
+          <span data-i18n="nav.groups">群组</span>
+        </a>
+        <a class="rail-btn" href="#agents" data-view="agents">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"></rect><path d="M12 3v4"></path><circle cx="9" cy="13" r="1.2"></circle><circle cx="15" cy="13" r="1.2"></circle></svg>
+          <span data-i18n="nav.agents">智能体</span>
+        </a>
+        <a class="rail-btn" href="#memory" data-view="memory">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"></path><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"></path></svg>
+          <span data-i18n="nav.memory">记忆</span>
+        </a>
+        <a class="rail-btn" href="#skills" data-view="skills">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"></rect><rect x="13" y="4" width="7" height="7" rx="1.5"></rect><rect x="4" y="13" width="7" height="7" rx="1.5"></rect><path d="M16.5 13v7M13 16.5h7"></path></svg>
+          <span data-i18n="nav.skills">技能</span>
+        </a>
+        <a class="rail-btn" href="#runs" data-view="runs">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><polyline points="3 4 3 9 8 9"></polyline><path d="M12 7v5l3 2"></path></svg>
+          <span data-i18n="nav.runs">记录</span>
+        </a>
+        <a class="rail-btn" href="#settings/general" data-view="settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+          <span data-i18n="nav.settings">设置</span>
+        </a>
+        <a class="rail-btn inbox-btn" href="#inbox" data-view="inbox" aria-label="待确认" data-i18n-aria="nav.inbox">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"></path></svg>
+          <span data-i18n="nav.inbox">待确认</span>
+          <b class="badge" id="inbox-badge" hidden>0</b>
+        </a>
+        <button type="button" class="rail-theme" id="theme-toggle" aria-label="Toggle theme" data-i18n-aria="theme.toggle">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 4a8 8 0 0 0 0 16z" class="fill"></path></svg>
+        </button>
+      </nav>
+
+      <main class="view" id="view-workspace">
+        <header class="topbar">
+          <div class="crumb">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            <span class="ws-name" id="ws-name">…</span>
+            <label class="branch" id="branch-wrap" hidden>
+              <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="8" r="2"></circle><path d="M6 7v10"></path><path d="M18 10c0 4-6 3-12 7"></path></svg>
+              <span class="sr-only" data-i18n="top.branch">分支</span>
+              <select id="branch-select"></select>
+            </label>
+            <button type="button" class="icon-btn small" id="new-branch" aria-label="New branch" data-i18n-aria="top.newBranch" hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            </button>
+          </div>
+          <div class="spacer"></div>
+          <a class="chip mono" id="ctx-chip" href="#memory" hidden></a>
+          <span class="chip mono" id="model-chip" hidden></span>
+          <span class="chip mono" id="usage-chip" hidden></span>
+          <button type="button" class="chip mono" id="changes-chip" hidden></button>
+          <a class="btn" href="#preview" data-i18n="top.preview">UI 预览</a>
+          <button type="button" class="btn" id="btn-save" data-i18n="top.save" disabled>保存</button>
+          <button type="button" class="icon-btn" id="toggle-terminal" aria-pressed="false" aria-label="Terminal" data-i18n-aria="top.terminal">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M7 9l3 3-3 3M13 15h4"></path></svg>
+          </button>
+          <button type="button" class="icon-btn" id="toggle-agent" aria-pressed="true" aria-label="Agent" data-i18n-aria="top.agent">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"></path></svg>
+          </button>
+        </header>
+
+        <div class="body">
+          <aside class="side" aria-label="Workspace" data-i18n-aria="side.label">
+            <div class="seg" role="tablist">
+              <button type="button" role="tab" class="seg-btn" data-pane="files" aria-selected="true" data-i18n="side.files">文件</button>
+              <button type="button" role="tab" class="seg-btn" data-pane="search" aria-selected="false" data-i18n="side.search">搜索</button>
+              <button type="button" role="tab" class="seg-btn" data-pane="git" aria-selected="false" data-i18n="side.git">Git</button>
+            </div>
+
+            <section class="pane" id="pane-files" role="tabpanel">
+              <div class="pane-head">
+                <span class="label" id="tree-root">…</span>
+                <button type="button" class="icon-btn small" id="tree-refresh" aria-label="Refresh" data-i18n-aria="side.refresh">
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
+                </button>
+              </div>
+              <div class="tree" id="tree" role="tree"></div>
+            </section>
+
+            <section class="pane" id="pane-search" role="tabpanel" hidden>
+              <label class="sr-only" for="search-input" data-i18n="side.search">搜索</label>
+              <input class="input" id="search-input" type="search" autocomplete="off" placeholder="" data-i18n-placeholder="search.placeholder" />
+              <div class="search-results" id="search-results"></div>
+            </section>
+
+            <section class="pane" id="pane-git" role="tabpanel" hidden>
+              <div class="git-status" id="git-status"></div>
+              <div class="git-commit">
+                <label class="sr-only" for="commit-input" data-i18n="git.commit">提交</label>
+                <textarea class="input" id="commit-input" rows="3" data-i18n-placeholder="git.commitPlaceholder"></textarea>
+                <div class="row">
+                  <button type="button" class="btn small" id="stage-all" data-i18n="git.stageAll">全部暂存</button>
+                  <button type="button" class="btn small" id="unstage-all" data-i18n="git.unstageAll">全部取消</button>
+                  <div class="spacer"></div>
+                  <button type="button" class="btn small" id="push-btn" data-i18n="git.push">推送</button>
+                  <button type="button" class="btn primary small" id="commit-btn" data-i18n="git.commit">提交</button>
+                </div>
+                <button type="button" class="btn small" id="commit-push-btn" data-i18n="git.commitPush">提交并推送</button>
+                <div class="muted small" id="git-note" aria-live="polite"></div>
+              </div>
+              <div class="label" data-i18n="git.history">最近提交</div>
+              <div class="git-log" id="git-log"></div>
+            </section>
+            <section id="workspace-members" class="workspace-members" hidden aria-live="polite"></section>
+          </aside>
+
+          <section class="center">
+            <div class="editor-bar">
+              <div class="tabs" id="tabs" role="tablist"></div>
+              <div class="diff-modes" id="diff-modes" hidden></div>
+            </div>
+            <div id="review-pagination" class="review-pagination" hidden></div>
+            <div id="reviews-outside-diff" class="reviews-outside-diff" hidden></div>
+            <div class="editor-wrap">
+              <div class="editor" id="editor"></div>
+              <div class="editor" id="diff-editor" hidden></div>
+              <div class="diff-message" id="diff-message" role="status" hidden></div>
+              <div class="editor-empty" id="editor-empty">
+                <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+                <span data-i18n="editor.empty">从左侧打开一个文件</span>
+              </div>
+            </div>
+            <div class="terminal" id="terminal" hidden>
+              <div class="terminal-head">
+                <span data-i18n="top.terminal">终端</span>
+                <div class="spacer"></div>
+                <button type="button" class="icon-btn small" id="terminal-close" aria-label="Close" data-i18n-aria="common.close">
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+                </button>
+              </div>
+              <div class="terminal-host" id="terminal-host"></div>
+            </div>
+          </section>
+
+          <aside class="agent" id="agent" aria-label="Agent" data-i18n-aria="top.agent">
+            <div class="agent-head">
+              <img class="avatar" src="./favicon.svg" alt="" width="28" height="28" />
+              <div class="agent-title">
+                <span class="name">Burt</span>
+                <span class="sub" id="agent-model"></span>
+              </div>
+              <div class="spacer"></div>
+              <button type="button" class="btn small" id="chat-history" data-i18n="agent.history" aria-haspopup="menu" aria-expanded="false">历史对话</button>
+              <button type="button" class="btn small" id="chat-new" data-i18n="agent.new">新对话</button>
+              <button type="button" class="icon-btn chat-close" id="chat-close" aria-label="关闭对话面板" data-i18n-aria="agent.close">×</button>
+            </div>
+            <div class="chat-log" id="chat-log" aria-live="polite">
+              <div class="chat-empty" id="chat-empty">
+                <img src="./favicon.svg" alt="" width="40" height="40" />
+                <strong data-i18n="agent.emptyTitle">有什么可以帮你？</strong>
+                <span data-i18n="agent.emptyBody">我可以读代码、改文件、运行命令。写文件和执行命令前都会先征求你的同意。</span>
+              </div>
+            </div>
+            <form class="composer" id="composer">
+              <label class="sr-only" for="chat-input" data-i18n="agent.send">发送</label>
+              <textarea id="chat-input" rows="2" data-i18n-placeholder="agent.placeholder"></textarea>
+              <div class="composer-foot">
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"></path></svg>
+                <span data-i18n="agent.hint">写文件和执行命令前会先问你</span>
+                <div class="spacer"></div>
+                <button type="submit" class="send" id="chat-send" aria-label="Send" data-i18n-aria="agent.send">
+                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+                </button>
+              </div>
+            </form>
+          </aside>
+        </div>
+      </main>
+
+      <main class="view settings" id="view-settings" hidden>
+        <header class="page-head">
+          <h1 data-i18n="settings.title">设置</h1>
+          <span class="mono muted" id="settings-version"></span>
+        </header>
+        <nav class="subtabs" aria-label="Settings" data-i18n-aria="settings.title">
+          <a class="subtab" href="#settings/general" data-tab="general" data-i18n="settings.general">通用</a>
+          <a class="subtab" href="#settings/models" data-tab="models" data-i18n="settings.models">模型与密钥</a>
+          <a class="subtab" href="#settings/budget" data-tab="budget" data-i18n="settings.budget">价格与预算</a>
+          <a class="subtab" href="#settings/policies" data-tab="policies" data-i18n="settings.policies">沙箱与权限</a>
+        </nav>
+        <div class="settings-grid" data-panel="general">
+          <section class="card" aria-labelledby="set-lang">
+            <h2 id="set-lang" data-i18n="settings.language">语言</h2>
+            <p class="muted" data-i18n="settings.languageHint">界面立即切换，不用刷新。</p>
+            <div class="choice-grid" role="radiogroup" aria-labelledby="set-lang" id="lang-choices"></div>
+          </section>
+          <section class="card" aria-labelledby="set-theme">
+            <h2 id="set-theme" data-i18n="settings.appearance">外观</h2>
+            <div class="theme-grid" role="radiogroup" aria-labelledby="set-theme" id="theme-choices"></div>
+          </section>
+          <section class="card" id="set-prefs"></section>
+          <section class="card" id="set-run"></section>
+          <section class="card" aria-labelledby="set-about">
+            <h2 id="set-about" data-i18n="settings.about">关于</h2>
+            <dl class="kv">
+              <dt data-i18n="settings.version">版本</dt><dd class="mono" id="set-version">—</dd>
+              <dt data-i18n="settings.workspace">工作区</dt><dd class="mono" id="set-workspace">—</dd>
+              <dt data-i18n="settings.currentModel">当前模型</dt><dd class="mono" id="set-model-name">—</dd>
+              <dt data-i18n="settings.license">许可证</dt><dd>MIT</dd>
+            </dl>
+          </section>
+        </div>
+        <div class="models-layout" data-panel="models" hidden>
+          <aside class="prov-list" aria-label="Providers" data-i18n-aria="models.providers">
+            <div class="label" data-i18n="models.providers">模型服务商</div>
+            <div id="prov-items" class="prov-items"></div>
+            <button type="button" class="btn dashed" id="prov-add" data-i18n="models.addCustom">+ 添加 OpenAI 兼容服务</button>
+          </aside>
+          <section class="prov-detail" id="prov-detail" aria-live="polite"></section>
+          <aside class="prov-side">
+            <div class="card">
+              <h2 data-i18n="models.inUse">当前对话使用</h2>
+              <div id="prov-active" class="muted">—</div>
+            </div>
+            <div class="card note">
+              <h2 data-i18n="models.securityTitle">密钥安全</h2>
+              <p class="muted small" data-i18n="models.securityBody">完整密钥只保存在服务端（加密存储，或引用环境变量 / 密钥文件），界面只显示末 4 位，日志里不会出现。</p>
+            </div>
+          </aside>
+        </div>
+        <div data-panel="budget" id="budget-panel" class="col gap" hidden></div>
+        <div data-panel="policies" id="policies-panel" hidden></div>
+      </main>
+
+      <main class="view onboarding" id="view-onboarding" hidden></main>
+      <main class="view page" id="view-tasks" hidden></main>
+      <main class="view page" id="view-groups" hidden></main>
+      <main class="view page" id="view-agents" hidden></main>
+      <main class="view page" id="view-memory" hidden></main>
+      <main class="view page" id="view-skills" hidden></main>
+      <main class="view page plugin-page" id="view-panels" hidden></main>
+      <main class="view page" id="view-runs" hidden></main>
+      <main class="view page" id="view-inbox" hidden></main>
+      <main class="view page" id="view-preview" hidden></main>
+    </div>
+
+    <!-- xterm (UMD) must load before Monaco's AMD loader, or it registers as an anonymous AMD module. -->
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs/loader.js"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

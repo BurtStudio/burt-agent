@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "token-usage",
+      "kind": "plugin",
+      "title": {
+        "zh-CN": "Token 用量小图",
+        "en": "Token usage chart",
+        "ja": "Token 使用量チャート"
+      },
+      "description": {
+        "zh-CN": "自包含面板示例：仅显示当前运行的实际 Token、花费和事件数量。",
+        "en": "Self-contained example: actual tokens, cost and event count for the selected run.",
+        "ja": "自己完結型の例：選択中の実行の Token、費用、イベント数を表示。"
+      },
+      "sha256": "b57def817bec817923b0cbf47e96ae46056bf0f1a36f21a9014bb23224e9a149",
+      "source": {
+        "type": "local",
+        "path": "examples/token-usage"
+      }
+    },
+    {
+      "id": "panel-guide",
+      "kind": "skill",
+      "title": {
+        "zh-CN": "面板编写指南",
+        "en": "Panel author guide",
+        "ja": "パネル作成ガイド"
+      },
+      "description": {
+        "zh-CN": "只读面板协议说明，不执行命令。",
+        "en": "Read-only panel protocol guidance; no executable commands.",
+        "ja": "読み取り専用パネルの手順。コマンドは実行しません。"
+      },
+      "sha256": "22223be0b2535d93b8113ae490aac7ba4718dc80e71fe82d4fbe3ac892c8c41a",
+      "source": {
+        "type": "local",
+        "path": "examples/panel-guide"
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "name": "burt-desktop",
+  "productName": "Burt",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Burt desktop shell for macOS (local, unsigned Apple Silicon build)",
+  "author": "BurtStudio",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "test": "node --check main.mjs && node --check scripts/stage-server.mjs && node --check scripts/after-pack.cjs",
+    "stage": "node scripts/stage-server.mjs",
+    "start": "electron .",
+    "dist": "node scripts/stage-server.mjs && electron-builder --mac --arm64"
+  },
+  "devDependencies": {
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "studio.burt.desktop",
+    "productName": "Burt",
+    "copyright": "BurtStudio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "server/**/*",
+          "server/node_modules/**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false,
+    "publish": null,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false
+    },
+    "dmg": {
+      "writeUpdateInfo": false
+    },
+    "afterPack": "scripts/after-pack.cjs"
+  },
+  "engines": {
+    "node": "24.22.1",
+    "npm": "12.2.1"
+  },
+  "packageManager": "npm@12.2.1"
+}

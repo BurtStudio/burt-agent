@@ -1,0 +1,13 @@
+node_modules
+dist/
+*.tsbuildinfo
+.DS_Store
+.env
+.env.local
+.burt/*
+!.burt/project.json
+!.burt/versions.json
+
+# Desktop build outputs
+desktop/build/
+desktop/release/

@@ -1,0 +1,9 @@
+{
+  "name": "Token usage",
+  "version": "1.0.0",
+  "provides": ["panels"],
+  "panels": [
+    { "id": "usage", "title": "Token usage", "icon": "▤", "entry": "index.html", "location": "workspace", "apis": ["run.events"] },
+    { "id": "usage-page", "title": "Token usage", "icon": "▤", "entry": "index.html", "location": "page", "apis": ["run.events"] }
+  ]
+}
