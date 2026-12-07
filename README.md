@@ -34,7 +34,7 @@ Open the configured HTTPS address and enter the administrator credentials. Confi
 
 ### macOS desktop
 
-The [desktop build instructions](desktop/README.md) cover the Apple Silicon build. The desktop app starts and authenticates its own local backend.
+The [desktop build instructions](desktop/README.md) cover the Apple Silicon build. The desktop app starts and authenticates its own local backend. The [iPhone build instructions](ios/README.md) cover the native client.
 
 ## Development
 

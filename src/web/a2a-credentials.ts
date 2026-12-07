@@ -40,6 +40,15 @@ export function a2aOrigin(endpoint: string): string {
     || ["metadata.google.internal", "instance-data", "instance-data.ec2.internal"].includes(host)) {
     throw new A2ACredentialError("A2A cloud metadata addresses are blocked");
   }
+  // Block RFC 1918 private networks to prevent SSRF against internal infrastructure.
+  if (/^10\./.test(ip)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(ip)
+    || /^192\.168\./.test(ip)
+    || ip === "0.0.0.0"
+    || /^f[cd][0-9a-f]{2}:/i.test(ip)
+    || /^::ffff:(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/i.test(ip)) {
+    throw new A2ACredentialError("A2A private network addresses are blocked");
+  }
   return url.origin;
 }
 

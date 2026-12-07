@@ -40,5 +40,8 @@ export function onThemeChange(fn) {
 media.addEventListener("change", () => {
   if (themePref() === "system") apply();
 });
+window.addEventListener("storage", event => {
+  if (event.key === KEY) apply();
+});
 
 apply();

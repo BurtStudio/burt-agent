@@ -6,7 +6,7 @@ import { createPanelBridge } from './panel-bridge.js';
 import { workspaceSelection } from './workspace.js';
 import { onThemeChange, resolvedTheme } from './theme.js';
 
-let chat, tabs, bar, host, page, panels = [], chosen = '', view = '', sub = '', runId = '';
+let chat, tabs, host, page, panels = [], chosen = '', view = '', sub = '', runId = '';
 let stop, bridge, frame, abort, generation = 0, loaded = false, blocked = false;
 const key = p => `${p.pluginId}:${p.id}`;
 function unmount() { bridge?.close(); bridge = null; frame?.remove(); frame = null; loaded = false; }
@@ -34,10 +34,11 @@ function mount(p, target) {
 function choose(id) { blocked = false; chosen = id; render(); }
 function render() {
   if (!tabs || document.hidden) return;
-  const workspace = view === 'workspace', list = panels.filter(p => p.location === (workspace ? 'workspace' : 'page'));
+  const workspace = view === 'workspace';
+  if (workspace && tabs.closest('#agent').hidden) { unmount(); return; }
+  const list = panels.filter(p => p.location === (workspace ? 'workspace' : 'page'));
   const selected = workspace ? list.find(p => key(p) === chosen) : list.find(p => key(p) === sub);
   tabs.hidden = !list.length;
-  bar.hidden = !list.length;
   tabs.replaceChildren(...[h('button', { class: 'subtab', role: 'tab', 'aria-selected': String(!selected), onclick: () => choose('') }, tr('对话', 'Chat')),
     ...list.map(p => h('button', { class: 'subtab', role: 'tab', 'data-panel-key':key(p), 'aria-selected': String(p === selected), onclick: () => choose(key(p)) }, p.icon, ' ', p.title))]);
   for (const b of tabs.querySelectorAll('button')) { b.tabIndex = b.getAttribute('aria-selected') === 'true' ? 0 : -1; }
@@ -72,17 +73,21 @@ function start() {
 export function panelRoute(next, selected) {
   generation++; stop?.(); stop = null; abort?.abort(); unmount(); blocked = false; view = next; sub = selected ?? '';
   if (next === 'workspace') runId = sub;
-  if (chat) { chat.hidden = false; host.hidden = true; tabs.hidden = true; bar.hidden = true; }
+  if (next === 'workspace' && selected === 'chat') chosen = '';
+  if (chat) { chat.hidden = false; host.hidden = true; tabs.hidden = true; }
   start();
 }
 export function initPanels() {
   const aside = document.getElementById('agent');
   chat = h('div', { class: 'plugin-chat' }, ...aside.childNodes);
   tabs = h('div', { class: 'subtabs plugin-tabs', role: 'tablist', 'aria-label': tr('工作台面板', 'Workspace panels') });
-  bar = h('div', { class:'plugin-tab-row' }, tabs, h('button', { class:'btn plugin-drawer-close', 'aria-label':tr('关闭面板抽屉', 'Close panel drawer'), onclick:() => document.getElementById('toggle-agent').click() }, '×'));
   host = h('div', { class: 'plugin-host', hidden: true });
-  aside.append(bar, chat, host); page = document.getElementById('view-panels');
-  document.getElementById('toggle-agent').addEventListener('click', () => { if (aside.hidden) unmount(); else render(); });
+  aside.append(tabs, chat, host); page = document.getElementById('view-panels');
+  document.addEventListener('burt:workspace-mode', event => {
+    if (view !== 'workspace') return;
+    if (event.detail === 'chat') choose('');
+    else unmount();
+  });
   tabs.addEventListener('keydown', e => {
     if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
     const buttons = [...tabs.querySelectorAll('button')], index = buttons.indexOf(document.activeElement);

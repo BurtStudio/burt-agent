@@ -97,7 +97,8 @@ export function attachTerminalServer(
       try {
         const data = JSON.parse(msg.toString());
         if (data.type === "data" && typeof data.data === "string") {
-          proc.stdin?.write(data.data);
+          // xterm sends CR for Enter, while Bash reads lines from a pipe.
+          proc.stdin?.write(data.data.replace(/\r\n?/g, "\n"));
         } else if (data.type === "resize") {
           // node-pty would handle this; with spawn we can't easily resize
         }

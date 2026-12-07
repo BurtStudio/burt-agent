@@ -16,7 +16,7 @@ import type {
   ValidationResult,
 } from "./tool.js";
 import { findToolByName } from "./tool.js";
-import type { ContentBlock, ToolResultBlock, ToolUseBlock } from "./types.js";
+import type { ContentBlock, ToolUseBlock } from "./types.js";
 import type { PermissionContext } from "../permissions/permission.js";
 import { explainPermission } from "../permissions/permission.js";
 
@@ -35,6 +35,7 @@ export type PermissionHandler = (
   toolName: string,
   input: Record<string, unknown>,
   decision: PermissionDecision,
+  toolUseId: string,
 ) => Promise<boolean>;
 
 export interface ExecutorOptions {
@@ -44,6 +45,10 @@ export interface ExecutorOptions {
   onPermissionAsk?: PermissionHandler;
   /** Permission context for rule-based evaluation. */
   permissionContext?: PermissionContext;
+  /** Reports the actual start, after input validation, permission and cancellation checks. */
+  onToolStart?: (toolUseId: string, toolName: string, input: Record<string, unknown>) => void;
+  /** Observes each result when it becomes available, before other calls in the batch finish. */
+  onToolFinish?: (result: ToolExecutionResult) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +144,7 @@ export async function runToolUse(
     // Never create a new unanswered request after cancellation was delivered.
     if (context.abortSignal.aborted) return cancelled();
     const allowed = options.onPermissionAsk
-      ? await options.onPermissionAsk(toolName, validatedInput, permission)
+      ? await options.onPermissionAsk(toolName, validatedInput, permission, toolUseId)
       : false;
     if (!allowed) {
       if (context.abortSignal.aborted) return cancelled();
@@ -159,6 +164,7 @@ export async function runToolUse(
   if (context.abortSignal.aborted) return cancelled();
 
   // 4. Execute
+  try { options.onToolStart?.(toolUseId, toolName, finalInput); } catch { /* Display observers do not affect execution. */ }
   try {
     const result = await tool.call(finalInput, context);
     if (context.abortSignal.aborted) return cancelled();
@@ -174,7 +180,7 @@ export async function runToolUse(
       content = persisted.content;
     }
 
-    return { toolUseId, toolName, content, isError: false };
+    return { toolUseId, toolName, content, isError: result.isError === true };
   } catch (error) {
     const message =
       error instanceof Error ? error.message : String(error);
@@ -207,19 +213,22 @@ export async function runTools(
   const maxConcurrency = options.maxConcurrency ?? 8;
   const results: ToolExecutionResult[] = [];
   const batches = partitionIntoBatches(toolUseBlocks, tools);
+  async function execute(block: ToolUseBlock) {
+    const result = await runToolUse(block, tools, context, options);
+    try { options.onToolFinish?.(result); } catch { /* Display observers do not affect execution. */ }
+    return result;
+  }
 
   for (const batch of batches) {
     if (batch.parallel) {
       const chunks = chunkArray(batch.items, maxConcurrency);
       for (const chunk of chunks) {
-        const batchResults = await Promise.all(
-          chunk.map((block) => runToolUse(block, tools, context, options)),
-        );
+        const batchResults = await Promise.all(chunk.map(execute));
         results.push(...batchResults);
       }
     } else {
       for (const block of batch.items) {
-        const result = await runToolUse(block, tools, context, options);
+        const result = await execute(block);
         results.push(result);
       }
     }

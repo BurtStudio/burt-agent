@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { BashTool, executeCommand } from "../tools/bash/bash-tool.js";
 import { guardTools, DEFAULT_SANDBOX } from "../web/platform/sandbox.js";
+import { runToolUse } from "../core/tool-executor.js";
 
 const dirs: string[] = [];
 const shellQuote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
@@ -22,6 +23,14 @@ it("does not launch a command that was cancelled before execution", async () => 
 it.skipIf(process.platform === "win32")("normal commands still return stdout and their actual exit code", async () => {
   const result = await executeCommand("printf public-result; exit 7", tmpdir(), 1000, new AbortController().signal);
   expect(result).toMatchObject({ stdout: "public-result", exitCode: 7 });
+});
+
+it.skipIf(process.platform === "win32").each([false, true])("reports failed commands as tool errors (sandbox=%s)", async (guarded) => {
+  const tools = guarded ? guardTools([BashTool], DEFAULT_SANDBOX) : [BashTool];
+  const ctx = { cwd: tmpdir(), abortSignal: new AbortController().signal, getTools: () => tools, getMessages: () => [], sessionData: new Map() };
+  const call = (command: string) => runToolUse({ type: "tool_use", name: "bash", id: "status", input: { command } }, tools, ctx);
+  expect(await call("printf fixture; exit 7")).toMatchObject({ isError: true, content: "fixture\nExit code: 7" });
+  expect(await call("exit 0")).toMatchObject({ isError: false, content: "Exit code: 0" });
 });
 
 it.skipIf(process.platform === "win32").each([false, true].flatMap(guarded => ["waiting shell", "exited shell", "redirected output", "timeout"].map(mode => ({ guarded, mode }))))("cleans a resistant descendant ($mode, sandbox=$guarded) without killing unrelated processes", async ({ mode, guarded }) => {

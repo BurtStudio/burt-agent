@@ -2,7 +2,7 @@
  * Permission prompt component for interactive tool approval.
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Box, Text, useInput } from "ink";
 import chalk from "chalk";
 
@@ -29,7 +29,7 @@ export function PermissionPrompt({
 }: PermissionPromptProps) {
   const [selected, setSelected] = useState<0 | 1 | 2 | 3>(0);
 
-  useInput((input, key) => {
+  useInput((_input, key) => {
     if (key.upArrow) {
       setSelected((prev) => {
         const next = prev - 1;

@@ -8,7 +8,7 @@
  *  - Ctrl+C to exit, Ctrl+U to clear
  */
 
-import React, { useState, useCallback, useRef } from "react";
+import { useState, useRef } from "react";
 import { Text, Box, useInput } from "ink";
 
 // ---------------------------------------------------------------------------

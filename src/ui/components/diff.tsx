@@ -4,10 +4,8 @@
  * Uses the `diff` package for proper line-level diffing.
  */
 
-import React from "react";
 import { Text, Box } from "ink";
-import chalk from "chalk";
-import { createTwoFilesPatch, diffLines } from "diff";
+import { diffLines } from "diff";
 
 // ---------------------------------------------------------------------------
 // Types

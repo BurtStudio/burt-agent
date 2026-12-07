@@ -33,6 +33,7 @@ import type {
 import { runTools } from "./tool-executor.js";
 import type { ExecutorOptions } from "./tool-executor.js";
 import { toolsToAPISchemas } from "./tool-registry.js";
+import { withChatReferences } from "./chat-references.js";
 
 // ---------------------------------------------------------------------------
 // Query params
@@ -56,6 +57,8 @@ export interface QueryParams {
   model: string;
   /** Conversation messages (mutated in-place as the loop progresses). */
   messages: Message[];
+  /** Turn-specific reference text, sent with the user message and kept out of saved history. */
+  userContext?: { message: Message; text: string };
   /** System prompt. */
   systemPrompt: string;
   /** Available tools. */
@@ -138,7 +141,13 @@ export async function* queryLoop(
     // Build API request
     const apiParams: MessageCreateParams = {
       model,
-      messages: [...messages],
+      messages: messages.map(message => {
+        const original = withChatReferences(message);
+        const context = params.userContext;
+        if (!context || context.message !== message) return original;
+        return { ...original, content: typeof original.content === "string"
+          ? original.content + context.text : [...original.content, { type: "text", text: context.text }] };
+      }),
       systemPrompt: modelSystemPrompt(systemPrompt, model),
       tools: toolSchemas.length > 0 ? toolSchemas : undefined,
       maxTokens,
@@ -153,6 +162,10 @@ export async function* queryLoop(
     const toolInputBuffers = new Map<string, string>();
     let hasToolUse = false;
     let usage: CostInfo | undefined;
+    let providerStarted = false;
+    function* reportInterruptedUsage(): Generator<QueryEvent> {
+      if (providerStarted || usage) yield { type: "usage_report", usage };
+    }
     function* keepInterruptedText(): Generator<QueryEvent> {
       const partial = contentBlocks.filter((block): block is Extract<ContentBlock, { type: "text" }> => block.type === "text" && Boolean(block.text));
       if (!partial.length) return;
@@ -164,10 +177,13 @@ export async function* queryLoop(
 
     try {
       for await (const event of provider.createMessage(apiParams)) {
-        if (abortSignal?.aborted) { yield* keepInterruptedText(); return; }
+        if (event.type === "message_start") providerStarted = true;
+        if (event.type === "message_complete") usage = event.cost;
+        if (abortSignal?.aborted) { yield* reportInterruptedUsage(); yield* keepInterruptedText(); return; }
         // Adapters report HTTP/stream failures as events. They are terminal for
         // this request; never fabricate an empty successful assistant turn.
         if (event.type === "error") {
+          yield* reportInterruptedUsage();
           yield { type: "error", error: event.error, recoverable: false };
           return;
         }
@@ -175,10 +191,10 @@ export async function* queryLoop(
         yield* translateProviderEvent(event, contentBlocks, {
           toolInputBuffers,
           setHasToolUse: (val) => { hasToolUse = val; },
-          setUsage: (u) => { usage = u; },
         });
       }
     } catch (error) {
+      yield* reportInterruptedUsage();
       if (abortSignal?.aborted) { yield* keepInterruptedText(); return; }
       yield {
         type: "error",
@@ -187,6 +203,8 @@ export async function* queryLoop(
       };
       return;
     }
+
+    if (abortSignal?.aborted) { yield* reportInterruptedUsage(); yield* keepInterruptedText(); return; }
 
     // Build the assistant message
     const assistantMessage: AssistantMessage = {
@@ -197,6 +215,7 @@ export async function* queryLoop(
     messages.push(assistantMessage);
 
     yield { type: "message_complete", message: assistantMessage, usage };
+    yield { type: "usage_report", usage };
 
     // The consumer may abort on message usage (budget/cancellation) before tools.
     if (abortSignal?.aborted) {
@@ -302,8 +321,6 @@ interface StreamState {
   /** Per-tool-call input JSON buffers, keyed by tool_use id. */
   toolInputBuffers: Map<string, string>;
   setHasToolUse(val: boolean): void;
-  /** Token usage reported by the provider for this message. */
-  setUsage?(usage: CostInfo): void;
 }
 
 function* translateProviderEvent(
@@ -403,7 +420,6 @@ function* translateProviderEvent(
         }
       }
       state.toolInputBuffers.clear();
-      state.setUsage?.(event.cost);
       break;
 
     case "error":

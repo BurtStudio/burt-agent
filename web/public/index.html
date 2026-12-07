@@ -2,7 +2,8 @@
 <html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' https://cdn.jsdelivr.net; connect-src 'self' ws: wss:; worker-src 'self'; frame-src http: https:; base-uri 'self'; object-src 'none'" />
     <title>Burt</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script>
@@ -17,28 +18,17 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs/editor/editor.main.css" />
     <link rel="stylesheet" href="./assets/fonts/fonts.css" />
     <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./projects.css" />
+    <link rel="stylesheet" href="./settings.css" />
+    <link rel="stylesheet" href="./codex.css" />
   </head>
   <body>
     <div class="app">
       <nav class="rail" aria-label="Main" data-i18n-aria="nav.main">
         <a class="rail-logo" href="#workspace" aria-label="Burt">
-          <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
-            <circle cx="32" cy="7" r="3.5" class="logo-bg"></circle>
-            <rect x="30" y="8" width="4" height="9" rx="2" class="logo-bg"></rect>
-            <rect x="4" y="29" width="4" height="12" rx="2" class="logo-bg"></rect>
-            <rect x="56" y="29" width="4" height="12" rx="2" class="logo-bg"></rect>
-            <rect x="9" y="16" width="46" height="38" rx="17" class="logo-bg"></rect>
-            <rect x="21" y="29" width="7" height="11" rx="3" class="logo-fg"></rect>
-            <rect x="36" y="29" width="7" height="11" rx="3" class="logo-fg"></rect>
-          </svg>
-        </a>
-        <a class="rail-btn" href="#workspace" data-view="workspace">
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-          <span data-i18n="nav.workspace">工作台</span>
+          <span class="burt-app-icon" aria-hidden="true"></span>
         </a>
         <a class="rail-btn" href="#tasks" data-view="tasks">
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"></rect><rect x="10" y="4" width="5" height="10" rx="1.5"></rect><rect x="17" y="4" width="4" height="13" rx="1.5"></rect></svg>
@@ -68,18 +58,13 @@
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
           <span data-i18n="nav.settings">设置</span>
         </a>
-        <a class="rail-btn inbox-btn" href="#inbox" data-view="inbox" aria-label="待确认" data-i18n-aria="nav.inbox">
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"></path></svg>
-          <span data-i18n="nav.inbox">待确认</span>
-          <b class="badge" id="inbox-badge" hidden>0</b>
-        </a>
         <button type="button" class="rail-theme" id="theme-toggle" aria-label="Toggle theme" data-i18n-aria="theme.toggle">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 4a8 8 0 0 0 0 16z" class="fill"></path></svg>
         </button>
       </nav>
 
       <main class="view" id="view-workspace">
-        <header class="topbar">
+        <header class="topbar" id="workspace-header" data-workbench="chat">
           <div class="crumb">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             <span class="ws-name" id="ws-name">…</span>
@@ -93,69 +78,88 @@
             </button>
           </div>
           <div class="spacer"></div>
-          <a class="chip mono" id="ctx-chip" href="#memory" hidden></a>
-          <span class="chip mono" id="model-chip" hidden></span>
-          <span class="chip mono" id="usage-chip" hidden></span>
           <button type="button" class="chip mono" id="changes-chip" hidden></button>
-          <a class="btn" href="#preview" data-i18n="top.preview">UI 预览</a>
-          <button type="button" class="btn" id="btn-save" data-i18n="top.save" disabled>保存</button>
-          <button type="button" class="icon-btn" id="toggle-terminal" aria-pressed="false" aria-label="Terminal" data-i18n-aria="top.terminal">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M7 9l3 3-3 3M13 15h4"></path></svg>
-          </button>
-          <button type="button" class="icon-btn" id="toggle-agent" aria-pressed="true" aria-label="Agent" data-i18n-aria="top.agent">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"></path></svg>
-          </button>
+          <button type="button" class="btn" id="workspace-mode" aria-controls="workspace-explorer workspace-editor agent" data-i18n="side.files">文件</button>
         </header>
 
         <div class="body">
-          <aside class="side" aria-label="Workspace" data-i18n-aria="side.label">
+          <aside class="side" id="workspace-explorer" aria-label="Workspace" data-i18n-aria="side.label" hidden>
             <div class="seg" role="tablist">
               <button type="button" role="tab" class="seg-btn" data-pane="files" aria-selected="true" data-i18n="side.files">文件</button>
-              <button type="button" role="tab" class="seg-btn" data-pane="search" aria-selected="false" data-i18n="side.search">搜索</button>
               <button type="button" role="tab" class="seg-btn" data-pane="git" aria-selected="false" data-i18n="side.git">Git</button>
             </div>
 
             <section class="pane" id="pane-files" role="tabpanel">
-              <div class="pane-head">
-                <span class="label" id="tree-root">…</span>
-                <button type="button" class="icon-btn small" id="tree-refresh" aria-label="Refresh" data-i18n-aria="side.refresh">
-                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
-                </button>
+              <div class="files-search">
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="m15 15 4 4"></path></svg>
+                <label class="sr-only" for="search-input" data-i18n="side.search">搜索</label>
+                <input class="input" id="search-input" type="search" autocomplete="off" data-i18n-placeholder="search.placeholder" aria-controls="search-results" />
               </div>
-              <div class="tree" id="tree" role="tree"></div>
-            </section>
-
-            <section class="pane" id="pane-search" role="tabpanel" hidden>
-              <label class="sr-only" for="search-input" data-i18n="side.search">搜索</label>
-              <input class="input" id="search-input" type="search" autocomplete="off" placeholder="" data-i18n-placeholder="search.placeholder" />
-              <div class="search-results" id="search-results"></div>
+              <div id="files-tree">
+                <div class="pane-head">
+                  <span class="label ellipsis" id="tree-root">…</span>
+                  <button type="button" class="icon-btn small" id="tree-refresh" aria-label="Refresh" data-i18n-aria="side.refresh">
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
+                  </button>
+                </div>
+                <div class="tree" id="tree" role="tree"></div>
+              </div>
+              <div class="search-results" id="search-results" hidden></div>
             </section>
 
             <section class="pane" id="pane-git" role="tabpanel" hidden>
-              <div class="git-status" id="git-status"></div>
-              <div class="git-commit">
-                <label class="sr-only" for="commit-input" data-i18n="git.commit">提交</label>
-                <textarea class="input" id="commit-input" rows="3" data-i18n-placeholder="git.commitPlaceholder"></textarea>
-                <div class="row">
-                  <button type="button" class="btn small" id="stage-all" data-i18n="git.stageAll">全部暂存</button>
-                  <button type="button" class="btn small" id="unstage-all" data-i18n="git.unstageAll">全部取消</button>
-                  <div class="spacer"></div>
-                  <button type="button" class="btn small" id="push-btn" data-i18n="git.push">推送</button>
-                  <button type="button" class="btn primary small" id="commit-btn" data-i18n="git.commit">提交</button>
-                </div>
-                <button type="button" class="btn small" id="commit-push-btn" data-i18n="git.commitPush">提交并推送</button>
-                <div class="muted small" id="git-note" aria-live="polite"></div>
+              <div class="pane-head git-head">
+                <strong data-i18n="git.sourceControl">源代码管理</strong>
+                <button type="button" class="icon-btn small" id="git-refresh" aria-label="Refresh" data-i18n-aria="side.refresh">
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
+                </button>
               </div>
-              <div class="label" data-i18n="git.history">最近提交</div>
-              <div class="git-log" id="git-log"></div>
+              <p class="tree-msg" id="git-state" role="status" data-i18n="git.loading">正在读取 Git 状态…</p>
+              <div class="git-content" id="git-content" hidden>
+                <div class="git-status" id="git-status">
+                  <section class="git-change-group" id="git-staged" hidden>
+                    <div class="git-group-head"><strong data-i18n="git.staged">已暂存</strong><span class="git-count" id="git-staged-count"></span><button type="button" class="icon-btn small" id="unstage-all" aria-label="Unstage all" data-i18n-aria="git.unstageAll">−</button></div>
+                    <div id="git-staged-files"></div>
+                  </section>
+                  <section class="git-change-group" id="git-unstaged" hidden>
+                    <div class="git-group-head"><strong data-i18n="git.changes">本地改动</strong><span class="git-count" id="git-unstaged-count"></span><button type="button" class="icon-btn small" id="stage-all" aria-label="Stage all" data-i18n-aria="git.stageAll">+</button></div>
+                    <div id="git-unstaged-files"></div>
+                  </section>
+                  <p class="tree-msg" id="git-clean" data-i18n="git.clean" hidden>没有未提交的更改</p>
+                </div>
+                <form class="git-commit" id="git-commit">
+                  <label class="sr-only" for="commit-input" data-i18n="git.commit">提交</label>
+                  <textarea class="input" id="commit-input" rows="2" data-i18n-placeholder="git.commitPlaceholder"></textarea>
+                  <div class="git-actions">
+                    <button type="submit" class="btn primary small" id="commit-btn" data-i18n="git.commit" disabled>提交</button>
+                    <details class="git-publish" id="git-publish">
+                      <summary class="btn small" data-i18n="git.publish">推送选项</summary>
+                      <div class="git-publish-list">
+                        <button type="button" class="btn small" id="push-btn" data-i18n="git.push">推送</button>
+                        <button type="button" class="btn small" id="commit-push-btn" data-i18n="git.commitPush" disabled>提交并推送</button>
+                      </div>
+                    </details>
+                  </div>
+                  <div class="muted small" id="git-note" aria-live="polite"></div>
+                </form>
+                <p id="git-sync" class="muted small"></p>
+                <details class="git-history" open>
+                  <summary data-i18n="git.history">提交历史</summary>
+                  <div class="git-log" id="git-log"></div>
+                  <button type="button" class="btn small" id="git-history-more" data-i18n="git.older" hidden>加载更早的提交</button>
+                  <p class="tree-msg" id="git-history-status" role="status" hidden></p>
+                </details>
+              </div>
             </section>
             <section id="workspace-members" class="workspace-members" hidden aria-live="polite"></section>
           </aside>
 
-          <section class="center">
+          <section class="center" id="workspace-editor" hidden>
             <div class="editor-bar">
+              <button type="button" class="btn small" id="toggle-explorer" aria-expanded="false" aria-controls="workspace-explorer" data-i18n="side.fileList">文件列表</button>
               <div class="tabs" id="tabs" role="tablist"></div>
               <div class="diff-modes" id="diff-modes" hidden></div>
+              <button type="button" class="btn small" id="btn-save" data-i18n="top.save" disabled hidden>保存</button>
             </div>
             <div id="review-pagination" class="review-pagination" hidden></div>
             <div id="reviews-outside-diff" class="reviews-outside-diff" hidden></div>
@@ -163,6 +167,7 @@
               <div class="editor" id="editor"></div>
               <div class="editor" id="diff-editor" hidden></div>
               <div class="diff-message" id="diff-message" role="status" hidden></div>
+              <section class="git-inline-diff" id="git-inline-diff" tabindex="0" hidden></section>
               <div class="editor-empty" id="editor-empty">
                 <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
                 <span data-i18n="editor.empty">从左侧打开一个文件</span>
@@ -180,94 +185,104 @@
             </div>
           </section>
 
-          <aside class="agent" id="agent" aria-label="Agent" data-i18n-aria="top.agent">
+          <aside class="agent" id="agent" aria-label="Chat" data-i18n-aria="top.chat">
             <div class="agent-head">
-              <img class="avatar" src="./favicon.svg" alt="" width="28" height="28" />
+              <span class="burt-app-icon" aria-hidden="true"></span>
               <div class="agent-title">
                 <span class="name">Burt</span>
-                <span class="sub" id="agent-model"></span>
               </div>
-              <div class="spacer"></div>
               <button type="button" class="btn small" id="chat-history" data-i18n="agent.history" aria-haspopup="menu" aria-expanded="false">历史对话</button>
               <button type="button" class="btn small" id="chat-new" data-i18n="agent.new">新对话</button>
-              <button type="button" class="icon-btn chat-close" id="chat-close" aria-label="关闭对话面板" data-i18n-aria="agent.close">×</button>
+              <details class="chat-actions" id="chat-actions">
+                <summary class="icon-btn" aria-label="Chat actions" data-i18n-aria="agent.actions">
+                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>
+                </summary>
+                <div class="chat-history-pop">
+                  <button type="button" id="chat-reference-add" data-i18n="reference.title" aria-haspopup="dialog">引用聊天</button>
+                  <button type="button" id="chat-delete" data-i18n="agent.delete" aria-haspopup="dialog">删除聊天</button>
+                </div>
+              </details>
             </div>
             <div class="chat-log" id="chat-log" aria-live="polite">
               <div class="chat-empty" id="chat-empty">
-                <img src="./favicon.svg" alt="" width="40" height="40" />
+                <span class="burt-app-icon" aria-hidden="true"></span>
                 <strong data-i18n="agent.emptyTitle">有什么可以帮你？</strong>
-                <span data-i18n="agent.emptyBody">我可以读代码、改文件、运行命令。写文件和执行命令前都会先征求你的同意。</span>
+                <span data-i18n="agent.emptyBody">我可以读代码、改文件、运行命令。</span>
               </div>
             </div>
             <form class="composer" id="composer">
-              <label class="sr-only" for="chat-input" data-i18n="agent.send">发送</label>
-              <textarea id="chat-input" rows="2" data-i18n-placeholder="agent.placeholder"></textarea>
-              <div class="composer-foot">
-                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"></path></svg>
-                <span data-i18n="agent.hint">写文件和执行命令前会先问你</span>
-                <div class="spacer"></div>
+              <div id="chat-reference-draft" class="chat-reference-draft" hidden></div>
+              <span class="composer-model" id="agent-model" hidden></span>
+              <div class="chat-inputbar">
+                <label class="sr-only" for="chat-input" data-i18n="agent.send">发送</label>
+                <textarea id="chat-input" rows="1" data-i18n-placeholder="agent.placeholder"></textarea>
                 <button type="submit" class="send" id="chat-send" aria-label="Send" data-i18n-aria="agent.send">
                   <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
                 </button>
               </div>
+              <div class="composer-foot">
+                <label class="chat-permission">
+                  <span data-i18n="agent.permissionMode">权限模式</span>
+                  <select id="chat-permission-mode" aria-describedby="chat-status" disabled>
+                    <option value="ask" data-i18n="agent.askMode">询问</option>
+                    <option value="auto" data-i18n="agent.autoMode">Auto</option>
+                  </select>
+                </label>
+                <span id="chat-status" role="status" data-i18n="agent.hint">写文件和执行命令前会先问你</span>
+              </div>
+              <span id="chat-permission-error" class="small" role="alert" data-i18n="agent.modeSaveFailed" hidden>无法保存权限模式，请重试。</span>
+              <span id="chat-permission-next" class="small muted" data-i18n="agent.modeNext" hidden>新权限模式将在下一条消息生效。</span>
             </form>
           </aside>
         </div>
       </main>
 
       <main class="view settings" id="view-settings" hidden>
-        <header class="page-head">
+        <header class="page-head settings-header">
           <h1 data-i18n="settings.title">设置</h1>
-          <span class="mono muted" id="settings-version"></span>
+          <span class="settings-context" id="settings-context"></span>
         </header>
-        <nav class="subtabs" aria-label="Settings" data-i18n-aria="settings.title">
-          <a class="subtab" href="#settings/general" data-tab="general" data-i18n="settings.general">通用</a>
-          <a class="subtab" href="#settings/models" data-tab="models" data-i18n="settings.models">模型与密钥</a>
-          <a class="subtab" href="#settings/budget" data-tab="budget" data-i18n="settings.budget">价格与预算</a>
-          <a class="subtab" href="#settings/policies" data-tab="policies" data-i18n="settings.policies">沙箱与权限</a>
-        </nav>
-        <div class="settings-grid" data-panel="general">
-          <section class="card" aria-labelledby="set-lang">
-            <h2 id="set-lang" data-i18n="settings.language">语言</h2>
-            <p class="muted" data-i18n="settings.languageHint">界面立即切换，不用刷新。</p>
-            <div class="choice-grid" role="radiogroup" aria-labelledby="set-lang" id="lang-choices"></div>
-          </section>
-          <section class="card" aria-labelledby="set-theme">
-            <h2 id="set-theme" data-i18n="settings.appearance">外观</h2>
-            <div class="theme-grid" role="radiogroup" aria-labelledby="set-theme" id="theme-choices"></div>
-          </section>
-          <section class="card" id="set-prefs"></section>
-          <section class="card" id="set-run"></section>
-          <section class="card" aria-labelledby="set-about">
-            <h2 id="set-about" data-i18n="settings.about">关于</h2>
-            <dl class="kv">
-              <dt data-i18n="settings.version">版本</dt><dd class="mono" id="set-version">—</dd>
-              <dt data-i18n="settings.workspace">工作区</dt><dd class="mono" id="set-workspace">—</dd>
-              <dt data-i18n="settings.currentModel">当前模型</dt><dd class="mono" id="set-model-name">—</dd>
-              <dt data-i18n="settings.license">许可证</dt><dd>MIT</dd>
-            </dl>
-          </section>
-        </div>
-        <div class="models-layout" data-panel="models" hidden>
-          <aside class="prov-list" aria-label="Providers" data-i18n-aria="models.providers">
-            <div class="label" data-i18n="models.providers">模型服务商</div>
-            <div id="prov-items" class="prov-items"></div>
-            <button type="button" class="btn dashed" id="prov-add" data-i18n="models.addCustom">+ 添加 OpenAI 兼容服务</button>
-          </aside>
-          <section class="prov-detail" id="prov-detail" aria-live="polite"></section>
-          <aside class="prov-side">
-            <div class="card">
-              <h2 data-i18n="models.inUse">当前对话使用</h2>
-              <div id="prov-active" class="muted">—</div>
+        <div class="settings-layout">
+          <nav class="settings-nav" aria-label="Settings" data-i18n-aria="settings.title">
+            <div class="settings-nav-group">
+              <span class="settings-label" data-i18n="settings.personal">偏好</span>
+              <a class="settings-link" href="#settings/general" data-tab="general"><span data-i18n="settings.general">通用</span></a>
             </div>
-            <div class="card note">
-              <h2 data-i18n="models.securityTitle">密钥安全</h2>
-              <p class="muted small" data-i18n="models.securityBody">完整密钥只保存在服务端（加密存储，或引用环境变量 / 密钥文件），界面只显示末 4 位，日志里不会出现。</p>
+            <div class="settings-nav-group">
+              <span class="settings-label" data-i18n="settings.project">项目设置</span>
+              <a class="settings-link" href="#settings/models" data-tab="models"><span data-i18n="settings.models">模型与密钥</span></a>
+              <a class="settings-link" href="#settings/budget" data-tab="budget"><span data-i18n="settings.budget">价格与预算</span></a>
+              <a class="settings-link" href="#settings/policies" data-tab="policies"><span data-i18n="settings.policies">沙箱与权限</span></a>
             </div>
-          </aside>
+          </nav>
+          <label class="settings-section-picker"><span class="sr-only" data-i18n="settings.title">设置</span><select class="input" id="settings-section"></select></label>
+          <div class="settings-content">
+            <div class="settings-section-head"><h2 id="settings-section-title"></h2><p id="settings-section-hint" class="muted"></p></div>
+            <div class="settings-general" data-panel="general">
+              <section class="settings-group" aria-labelledby="set-lang">
+                <h3 id="set-lang" data-i18n="settings.language">语言</h3>
+                <div class="settings-rows" id="settings-language-rows"></div>
+              </section>
+              <section class="settings-group" aria-labelledby="set-theme">
+                <h3 id="set-theme" data-i18n="settings.appearance">外观</h3>
+                <div class="settings-rows" id="settings-appearance-rows"></div>
+              </section>
+              <details class="settings-info">
+                <summary data-i18n="settings.about">关于</summary>
+                <dl class="kv">
+                  <dt data-i18n="settings.version">版本</dt><dd class="mono" id="set-version">—</dd>
+                  <dt data-i18n="settings.workspace">工作区</dt><dd id="set-workspace">—</dd>
+                  <dt data-i18n="settings.currentModel">当前模型</dt><dd class="mono" id="set-model-name">—</dd>
+                  <dt data-i18n="settings.license">许可证</dt><dd>MIT</dd>
+                </dl>
+              </details>
+              <details class="settings-info" id="set-run"></details>
+            </div>
+            <div class="models-layout" id="models-layout" data-panel="models" hidden></div>
+            <div data-panel="budget" id="budget-panel" class="settings-stack" hidden></div>
+            <div data-panel="policies" id="policies-panel" class="settings-stack" hidden></div>
+          </div>
         </div>
-        <div data-panel="budget" id="budget-panel" class="col gap" hidden></div>
-        <div data-panel="policies" id="policies-panel" hidden></div>
       </main>
 
       <main class="view onboarding" id="view-onboarding" hidden></main>
@@ -278,14 +293,10 @@
       <main class="view page" id="view-skills" hidden></main>
       <main class="view page plugin-page" id="view-panels" hidden></main>
       <main class="view page" id="view-runs" hidden></main>
-      <main class="view page" id="view-inbox" hidden></main>
+      <main class="view codex-shell" id="view-codex" hidden></main>
       <main class="view page" id="view-preview" hidden></main>
     </div>
 
-    <!-- xterm (UMD) must load before Monaco's AMD loader, or it registers as an anonymous AMD module. -->
-    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs/loader.js"></script>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

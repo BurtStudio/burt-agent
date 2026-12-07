@@ -170,14 +170,15 @@ describe("A2A endpoint origin", () => {
     expect(a2aOrigin("http://127.0.0.1:8123/card")).toBe("http://127.0.0.1:8123");
     expect(a2aOrigin("http://[::1]:8123/card")).toBe("http://[::1]:8123");
   });
-  it.each(["not-a-url", "file:///private/tmp/card", "ftp://example.invalid/card", "https://fixture:fake@example.invalid/card", "https://example.invalid/card?token=private-input-marker", "https://example.invalid/card#private-input-marker", "https://example.invalid/card?", "https://example.invalid/card#", "https://example.invalid/\ncard"])("rejects unsafe endpoint input %# without reflecting it", value => {
+  it.each(["not-a-url", "file:///private/tmp/card", "ftp://example.invalid/card", "https://fixture:private-input-marker@example.invalid", "https://example.invalid/card?token=private-input-marker", "https://example.invalid/card#private-input-marker", "https://example.invalid/card?", "https://example.invalid/card#", "https://example.invalid/\ncard"])("rejects unsafe endpoint input %# without reflecting it", value => {
     try { a2aOrigin(value); throw new Error("Expected rejection"); }
     catch (error) { expect(error).toBeInstanceOf(A2ACredentialError); expect((error as Error).message).not.toContain(value); expect((error as Error).message).not.toContain("private-input-marker"); }
   });
 });
 
-it.each(['http://agent.example.invalid','http://10.0.0.1','http://127.0.0.1.example.invalid','http://localhost.example.invalid'])('refuses remote plaintext authentication at save: %s',async url=>{const current=await open();expect(()=>current.set('agent-a',url,{Authorization:secret})).toThrow('A2A authentication requires HTTPS except on loopback addresses');expect(current.view('agent-a',url).configured).toBe(false);});
+it.each(['http://agent.example.invalid','http://127.0.0.1.example.invalid','http://localhost.example.invalid'])('refuses remote plaintext authentication at save: %s',async url=>{const current=await open();expect(()=>current.set('agent-a',url,{Authorization:secret})).toThrow('A2A authentication requires HTTPS except on loopback addresses');expect(current.view('agent-a',url).configured).toBe(false);});
 it.each(['http://localhost','http://LOCALHOST.','http://127.0.0.1','http://127.255.2.3','http://[::1]','https://remote.example.invalid'])('allows approved authentication transport: %s',async url=>{const current=await open();current.set('agent-a',url,{Authorization:secret});expect(current.view('agent-a',url).configured).toBe(true);expect(Object.keys(current.resolve('agent-a',url))).toEqual(['authorization']);});
 it.each(['http://169.254.169.254','https://169.254.1.2','http://2852039166','http://0xa9fea9fe','http://[fd00:ec2::254]','http://[fd00:0ec2:0:0:0:0:0:0254]','http://[::ffff:169.254.169.254]','https://metadata.google.internal.'])('blocks metadata before a request: %s',url=>{expect(()=>a2aOrigin(url)).toThrow('A2A cloud metadata addresses are blocked');});
+it.each(['http://10.0.0.1','https://10.255.0.1','http://172.16.0.1','http://172.31.255.255','http://192.168.1.1','https://192.168.0.100','http://192.168.0.0','http://0.0.0.0'])('blocks private network addresses: %s',url=>{expect(()=>a2aOrigin(url)).toThrow('A2A private network addresses are blocked');});
 
 it('keeps legacy blocked endpoints readable for editing while refusing transport',async()=>{const current=await open();expect(current.view('agent-a','http://169.254.169.254')).toEqual({configured:false,headerNames:[]});expect(()=>current.resolve('agent-a','http://169.254.169.254')).toThrow('A2A cloud metadata addresses are blocked');});

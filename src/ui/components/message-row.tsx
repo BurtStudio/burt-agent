@@ -2,7 +2,6 @@
  * Message row — routes rendering based on message type.
  */
 
-import React from "react";
 import { Text, Box } from "ink";
 import type { Message, ContentBlock, TextBlock, ToolUseBlock, ToolResultBlock } from "../../core/types.js";
 import { Markdown } from "./markdown.js";

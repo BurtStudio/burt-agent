@@ -1,26 +1,35 @@
 import { agentText } from "./agent-labels.js";
 // Memory & context: what goes into each model call, today's usage, long-term memory and pending suggestions.
-import { getJson, sendJson, h } from "./api.js";
-import { tr, formatText } from "./i18n.js";
+import { getJson, sendJson, h, projectPath, workspaceStorageKey } from "./api.js";
+import { tr, formatText, translateError } from "./i18n.js";
 import { registerView } from "./views.js";
 import { tokens, ago, emptyState, fill, reasonText, usd } from "./ui.js";
+import { obsidianMemoryPanel } from "./obsidian-memory.js";
 
 const root = () => document.getElementById("view-memory");
-let data = { context: null, usage: [], memories: [], agents: [], groups: [] };
+let data = { context: null, usage: [], memories: [], agents: [], groups: [], budget: { dailyUsd: 0 } };
 let scope = "project";
 let error = "";
+const newDrafts = new Map();
+let editing = null;
+let saving = false;
+let feedback = null;
+let loadVersion = 0;
+let obsidianPanel;
 
 const SCOPES = [["project", "项目", "Project"], ["user", "个人", "Personal"], ["agent", "角色", "Agent"], ["group", "群组", "Group"]];
 const PARTS = [["system", "系统提示", "System prompt", "var(--text)"], ["tools", "工具定义", "Tool schemas", "var(--muted)"], ["memory", "长期记忆", "Memory", "var(--accent-line)"],
   ["skills", "技能索引", "Skills index", "var(--ok)"], ["history", "对话历史", "History", "var(--warn)"], ["toolResults", "工具结果", "Tool results", "var(--danger)"]];
 
 async function load() {
+  const version = ++loadVersion;
   const [c, m, a, g] = await Promise.all([getJson(`/api/context?sessionId=${encodeURIComponent(sessionId())}`), getJson("/api/memories"), getJson("/api/agents"), getJson("/api/groups")]);
+  if (version !== loadVersion) return;
   data = { summary: c.summary, spentToday: c.spentToday ?? 0, costKnown: c.costKnown, budget: c.budget ?? { dailyUsd: 0 }, context: c.context, usage: c.usage, memories: m.memories, agents: a.agents, groups: g.groups };
   render();
 }
 
-const sessionId = () => { try { return localStorage.getItem("burt-web-session") || "default"; } catch { return "default"; } };
+const sessionId = () => { try { return localStorage.getItem(workspaceStorageKey("burt-web-session")) || "default"; } catch { return "default"; } };
 let compacting = false;
 
 async function compactNow() {
@@ -30,7 +39,7 @@ async function compactNow() {
     error = r.compacted ? "" : tr("对话还很短，没有需要压缩的内容。", "The conversation is still short; nothing to compact.");
   } catch (e) { error = e.message; }
   compacting = false;
-  await load();
+  try { await load(); } catch (e) { error ||= e.message; render(); }
 }
 
 function shortTermCard() {
@@ -49,7 +58,7 @@ function shortTermCard() {
 
 async function act(fn) {
   try { await fn(); error = ""; } catch (e) { error = e.message; }
-  await load();
+  try { await load(); } catch (e) { error ||= e.message; render(); }
 }
 
 function contextCard() {
@@ -90,42 +99,116 @@ function usageCard() {
 function memoryRow(m) {
   const owner = m.scope === "agent" ? agentText(data.agents.find((a) => a.id === m.scopeId)) : m.scope === "group" ? data.groups.find((g) => g.id === m.scopeId)?.name : null;
   const edit = () => {
-    const text = window.prompt(tr("编辑记忆", "Edit memory"), m.text);
-    if (text && text.trim() && text !== m.text) act(() => sendJson(`/api/memories/${m.id}`, { text: text.trim() }, "PUT"));
+    editing = { id: m.id, text: m.text };
+    feedback = null;
+    render();
+    document.getElementById("mem-text")?.focus();
   };
   return h("div", { class: "mem-row" },
     h("div", { class: "col" }, h("span", {}, m.text), h("span", { class: "muted small" }, [owner, reasonText(m.source), ago(m.createdAt)].filter(Boolean).join(" · "))),
     h("div", { class: "spacer" }),
-    m.status === "pending" ? h("button", { type: "button", class: "btn small primary", onclick: () => act(() => sendJson(`/api/memories/${m.id}`, { status: "approved" }, "PUT")) }, tr("记住", "Keep")) : h("button", { type: "button", class: "btn small", onclick: edit }, tr("编辑", "Edit")),
-    h("button", { type: "button", class: "btn small", onclick: () => act(async () => { const r = await fetch(`/api/memories/${m.id}`, { method: "DELETE" }); if (!r.ok) throw new Error(`HTTP ${r.status}`); }) }, m.status === "pending" ? tr("忽略", "Dismiss") : tr("删除", "Delete")));
+    m.status === "pending" ? h("button", { type: "button", class: "btn small primary", disabled: saving, onclick: () => act(() => sendJson(`/api/memories/${m.id}`, { status: "approved" }, "PUT")) }, tr("记住", "Keep")) : h("button", { type: "button", class: "btn small", disabled: saving, onclick: edit }, tr("编辑", "Edit")),
+    h("button", { type: "button", class: "btn small", disabled: saving, onclick: () => act(async () => {
+      const r = await fetch(projectPath(`/api/memories/${m.id}`), { method: "DELETE" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (editing?.id === m.id) editing = null;
+    }) }, m.status === "pending" ? tr("忽略", "Dismiss") : tr("删除", "Delete")));
+}
+
+function pageHeading() {
+  return h("header", { class: "page-head" }, h("div", { class: "col" }, h("h1", {}, tr("记忆与上下文", "Memory & context")), h("span", { class: "muted" }, tr("Burt 会在之后的对话中使用你保存或确认的长期记忆。当前对话的摘要会在上下文接近上限时自动生成。", "Burt uses saved and confirmed memories in future chats. The current chat is summarized automatically as it nears the context limit."))));
+}
+
+function memoryEditor() {
+  const needsOwner = !editing && (scope === "agent" || scope === "group");
+  const owners = needsOwner ? (scope === "agent" ? data.agents : data.groups) : [];
+  if (!newDrafts.has(scope)) newDrafts.set(scope, { text: "", owner: "" });
+  const draft = editing ?? newDrafts.get(scope);
+  const selectedOwner = owners.find(owner => owner.id === draft.owner)?.id ?? owners[0]?.id ?? "";
+  const ownerSel = needsOwner && owners.length ? h("select", { class: "input", id: "mem-owner",
+    "aria-label": tr("属于", "Belongs to"), disabled: saving, onchange: event => { draft.owner = event.target.value; } },
+    ...owners.map(o => h("option", { value: o.id, selected: o.id === selectedOwner }, scope === "group" ? o.name : agentText(o)))) : null;
+  const input = h("textarea", { class: "input", id: "mem-text", rows: 2, maxlength: 1000, disabled: saving,
+    "aria-describedby": feedback ? "mem-feedback" : null,
+    "aria-invalid": feedback?.empty ? "true" : null,
+    placeholder: tr("例如：提交信息用中文", "e.g. Write commit messages in Chinese"),
+    oninput: event => {
+      draft.text = event.target.value;
+      if (feedback) {
+        feedback = null;
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+        root().querySelector("#mem-feedback")?.remove();
+      }
+    },
+  }, draft.text);
+  const save = async event => {
+    event.preventDefault();
+    if (saving || (needsOwner && !ownerSel?.value)) return;
+    const text = draft.text.trim();
+    if (!text) {
+      feedback = { empty: true, text: tr("先输入要记住的内容。", "Enter something to remember first.") };
+      render();
+      document.getElementById("mem-text")?.focus();
+      return;
+    }
+    saving = true;
+    feedback = null;
+    render();
+    try {
+      const { memory } = draft.id
+        ? await sendJson(`/api/memories/${draft.id}`, { text }, "PUT")
+        : await sendJson("/api/memories", { scope, scopeId: ownerSel?.value ?? "", text });
+      loadVersion++;
+      error = "";
+      data.memories = draft.id ? data.memories.map(item => item.id === memory.id ? memory : item) : [memory, ...data.memories];
+      if (draft.id) editing = null;
+      else draft.text = "";
+      feedback = { ok: true, text: tr("记忆已保存。", "Memory saved.") };
+    } catch (e) {
+      feedback = { text: translateError(e.message) };
+    } finally {
+      saving = false;
+      render();
+      if (!root().hidden) document.getElementById("mem-text")?.focus({ preventScroll: true });
+    }
+  };
+  return h("form", { class: "col gap", onsubmit: save },
+    h("label", { for: "mem-text", class: "field-label" }, editing ? tr("编辑记忆", "Edit memory") : tr("记忆内容", "Memory text")), input,
+    h("div", { class: "composer-mini" }, ownerSel, h("div", { class: "spacer" }),
+      editing ? h("button", { type: "button", class: "btn small", disabled: saving, onclick: () => { editing = null; feedback = null; render(); } }, tr("取消", "Cancel")) : null,
+      h("button", { type: "submit", class: "btn small primary", disabled: saving || (needsOwner && !owners.length) }, saving ? tr("保存中…", "Saving…") : tr("保存记忆", "Save memory"))),
+    feedback ? h("p", { id: "mem-feedback", class: feedback.ok ? "small muted" : "status err", role: "status" }, feedback.text) : null,
+    needsOwner && !owners.length ? h("p", { class: "muted small" }, scope === "group"
+      ? tr("先创建群组，再给它添加记忆。", "Create a group to add a memory for it.")
+      : tr("先添加项目智能体，再给它添加记忆。", "Add a project agent to give it a memory.")) : null);
 }
 
 function render() {
+  obsidianPanel ??= obsidianMemoryPanel(async text => {
+    const { memory } = await sendJson("/api/memories", { scope: "project", text });
+    loadVersion++;
+    data.memories = [memory, ...data.memories];
+    render();
+  });
   const pending = data.memories.filter((m) => m.status === "pending");
   const inScope = data.memories.filter((m) => m.status === "approved" && m.scope === scope);
-  const owners = scope === "agent" ? data.agents : scope === "group" ? data.groups : [];
-  const ownerSel = owners.length ? h("select", { class: "input", id: "mem-owner", "aria-label": tr("属于", "Belongs to") }, ...owners.map((o) => h("option", { value: o.id }, agentText(o)))) : null;
-  const input = h("input", { class: "input", id: "mem-text", maxlength: 1000, "aria-label": tr("记忆内容", "Memory text"), placeholder: tr("例如：提交信息用中文，遵循 Conventional Commits", "e.g. Write commit messages in Conventional Commits style") });
-  const add = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    act(() => sendJson("/api/memories", { scope, scopeId: ownerSel?.value ?? "", text }));
-  };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
   fill(root(),
-    h("header", { class: "page-head" }, h("div", { class: "col" }, h("h1", {}, tr("记忆与上下文", "Memory & context")), h("span", { class: "muted" }, tr("短期记忆是当前对话，长期记忆会写进之后每次调用的系统提示。项目记忆同步到 .burt/memory/project.md，可以提交进仓库。", "Short-term memory is the current conversation; long-term memory goes into every later call. Project memory syncs to .burt/memory/project.md.")))),
+    pageHeading(),
     error ? h("div", { class: "status err" }, error) : null,
     h("div", { class: "two-col" },
       h("section", { class: "main-col col" },
         pending.length ? h("div", { class: "card attn" }, h("h3", {}, formatText(tr("智能体建议记住（{0}）", "Suggested by agents ({0})"), [pending.length])), h("span", { class: "muted small" }, tr("智能体用 remember 工具提出的，需要你点头才生效。", "Proposed through the remember tool; they apply once you keep them.")), ...pending.map(memoryRow)) : null,
         h("div", { class: "card" },
           h("div", { class: "row wrap" }, h("h3", {}, tr("长期记忆", "Long-term memory")), h("div", { class: "spacer" }),
-            h("div", { class: "subtabs compact", role: "tablist", "aria-label": tr("记忆范围", "Memory scope") }, ...SCOPES.map(([k, zh, en]) => h("button", { type: "button", role: "tab", class: "subtab", "aria-current": String(scope === k), "aria-selected": String(scope === k), tabindex: scope === k ? "0" : "-1", onclick: () => { scope = k; render(); } }, `${tr(zh, en)} ${data.memories.filter((m) => m.status === "approved" && m.scope === k).length}`)))),
-          h("div", { class: "composer-mini" }, input, ownerSel, h("button", { type: "button", class: "btn primary", onclick: add }, tr("添加", "Add"))),
+            h("div", { class: "subtabs compact", role: "group", "aria-label": tr("记忆范围", "Memory scope") }, ...SCOPES.map(([k, zh, en]) => h("button", { type: "button", class: "subtab", "aria-current": String(scope === k), "aria-pressed": String(scope === k), disabled: saving, onclick: () => { scope = k; editing = null; feedback = null; render(); root().querySelector('.subtab[aria-pressed="true"]')?.focus(); } }, `${tr(zh, en)} ${data.memories.filter((m) => m.status === "approved" && m.scope === k).length}`)))),
+          memoryEditor(),
           ...(inScope.length ? inScope.map(memoryRow) : [emptyState(tr("这一类还没有记忆", "Nothing here yet"), tr("添加一条，或在对话里让 Burt 「记住……」。", "Add one, or ask Burt in chat to remember something."))])),
-        shortTermCard()),
+        obsidianPanel, shortTermCard()),
       h("aside", { class: "side-col col" }, contextCard(), usageCard())));
 }
 
-registerView("memory", { show() { load().catch((e) => { error = e.message; render(); }); } });
+registerView("memory", { show() {
+  if (!root().firstElementChild) fill(root(), pageHeading(), h("p", { class: "muted", role: "status" }, tr("加载中…", "Loading…")));
+  load().catch((e) => { error = e.message; render(); }); } });
 document.addEventListener("burt:lang", () => { if (!root().hidden) render(); });

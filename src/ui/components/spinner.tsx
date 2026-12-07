@@ -2,7 +2,7 @@
  * Spinner component for loading/thinking states.
  */
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Text, Box } from "ink";
 
 // ---------------------------------------------------------------------------

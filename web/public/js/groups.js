@@ -247,7 +247,7 @@ function renderChat() {
   const pendingKey = JSON.stringify([live.runId, count, language]);
   if (box.dataset.pendingKey !== pendingKey) {
     box.dataset.pendingKey = pendingKey;
-    fill(box.querySelector(".group-pending-host"), count ? h("a", { class: "group-pending-link", href: "#inbox", "data-run-id": live.runId, "data-count": count }, icon(ICONS.shield, 18),
+    fill(box.querySelector(".group-pending-host"), count ? h("a", { class: "group-pending-link", href: `#runs/${encodeURIComponent(live.runId)}`, "data-run-id": live.runId, "data-count": count }, icon(ICONS.shield, 18),
       h("span", {}, formatText(tr("{0} 个操作等你确认", "{0} actions need your approval"), [count])), h("span", { class: "spacer" }), h("span", {}, tr("查看", "View"))) : null);
   }
   const composerKey = JSON.stringify([key, draft?.id, live.runId, activeRun, busy, language]);

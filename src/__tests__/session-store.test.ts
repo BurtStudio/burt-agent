@@ -39,6 +39,62 @@ it("overwrites a session on save instead of appending", async () => {
   store.close();
 });
 
+it("keeps a renamed chat through new replies and database reopen", async () => {
+  const data = join(dir, "rename");
+  const store = await openSessionStore(data);
+  store.save("chat", []);
+  expect(store.rename("missing", "Missing chat")).toBe(false);
+  expect(store.rename("chat", "检查生产数据")).toBe(true);
+  expect(store.list(null, true)[0].title).toBe("检查生产数据");
+  store.save("chat", conversation);
+  expect(store.list()[0].title).toBe("检查生产数据");
+  store.close();
+  const reopened = await openSessionStore(data);
+  try {
+    expect(reopened.customTitle("chat")).toBe("检查生产数据");
+    expect(reopened.load("chat")).toEqual(conversation);
+    reopened.delete("chat");
+    expect(reopened.rename("chat", "Deleted chat")).toBe(false);
+    expect(reopened.customTitle("chat")).toBeUndefined();
+  } finally { reopened.close(); }
+});
+
+it("saves both sides of a relay and does not update either when the target was deleted", async () => {
+  const store = await openSessionStore(join(dir, "exchange"));
+  try {
+    store.saveExchange("source", conversation, "target", conversation);
+    expect(store.load("source")).toEqual(conversation);
+    expect(store.load("target")).toEqual(conversation);
+    store.delete("target");
+    expect(() => store.saveExchange("source", [], "target", conversation)).toThrow("Chat was deleted");
+    expect(store.load("source")).toEqual(conversation);
+    expect(store.load("target")).toEqual([]);
+  } finally { store.close(); }
+});
+
+it("removes a chat and its Auto grant without letting a stale writer restore it", async () => {
+  const data = join(dir, "removed");
+  const store = await openSessionStore(data);
+  const stale = await openSessionStore(data);
+  try {
+    store.save("old", conversation);
+    store.setPermissionMode("old", "auto");
+    store.save("keep", conversation);
+    expect(store.list(null).map(chat => chat.id)).toContain("old");
+    store.delete("old");
+    store.delete("old");
+    stale.save("old", conversation);
+    stale.setPermissionMode("old", "auto");
+    expect(stale.list(null).map(chat => chat.id)).toEqual(["keep"]);
+  } finally { stale.close(); store.close(); }
+  const reopened = await openSessionStore(data);
+  try {
+    expect(reopened.isDeleted("old")).toBe(true);
+    expect(reopened.load("old")).toEqual([]);
+    expect(reopened.permissionMode("old")).toBe("ask");
+  } finally { reopened.close(); }
+});
+
 it("falls back to memory instead of crashing when the directory is unusable", async () => {
   const blocker = join(dir, "not-a-dir");
   writeFileSync(blocker, "file in the way");
@@ -71,4 +127,45 @@ it("lists separate conversations and reopens the earlier model and result after 
   expect(reopened.load("first")).toEqual(first);
   expect(reopened.list(1)).toHaveLength(1);
   reopened.close();
+});
+
+it("keeps new empty chats and older history in the unlimited project catalog", async () => {
+  const data = join(dir, "data");
+  const store = await openSessionStore(data);
+  for (let index = 0; index < 205; index++) {
+    store.save(`chat-${index}`, [{ role: "user", content: `Chat ${index}` }]);
+  }
+  store.save("draft", []);
+  expect(store.list()).toHaveLength(50);
+  expect(store.list(null, true)).toHaveLength(206);
+  expect(store.list(null, true).find(chat => chat.id === "draft")).toMatchObject({ title: "", messages: 0 });
+  store.save("draft", conversation);
+  expect(store.list(null, true).find(chat => chat.id === "draft")).toMatchObject({ title: "add a rate limit", messages: 2 });
+  store.close();
+
+  const reopened = await openSessionStore(data);
+  expect(reopened.list(null, true).some(chat => chat.title === "Chat 0")).toBe(true);
+  expect(reopened.list(null, true)).toHaveLength(206);
+  reopened.close();
+});
+
+it("persists an opt-in for one chat and leaves other conversations and projects on Ask", async () => {
+  const primary = join(dir, "primary");
+  const first = await openSessionStore(primary);
+  first.save("existing", conversation);
+  expect(first.permissionMode("existing")).toBe("ask");
+  expect(first.permissionMode("new")).toBe("ask");
+  first.setPermissionMode("existing", "auto");
+  first.close();
+
+  const reopened = await openSessionStore(primary);
+  const otherProject = await openSessionStore(join(dir, "secondary"));
+  expect(reopened.permissionMode("existing")).toBe("auto");
+  expect(reopened.permissionMode("new")).toBe("ask");
+  expect(otherProject.permissionMode("existing")).toBe("ask");
+  expect(reopened.load("existing")).toEqual(conversation);
+  reopened.setPermissionMode("existing", "ask");
+  expect(reopened.permissionMode("existing")).toBe("ask");
+  reopened.close();
+  otherProject.close();
 });

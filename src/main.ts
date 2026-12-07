@@ -102,14 +102,24 @@ async function main(): Promise<void> {
     .description("Start the Burt web UI (IDE)")
     .option("--port <n>", "Listen port", (v) => parseInt(v, 10), 3025)
     .option("--host <host>", "Bind host", "0.0.0.0")
-    .action(async (options: { port: number; host: string }) => {
+    .option("--projects-root <directory>", "Enable local multi-project mode and allow projects under this directory")
+    .action(async (options: { port: number; host: string; projectsRoot?: string }) => {
+      const cwd = process.cwd();
+      if (options.projectsRoot) {
+        const { startProjectsServer } = await import("./web/projects.js");
+        await startProjectsServer({ cwd, port: Number(options.port) || 3025, projectsRoot: options.projectsRoot });
+        return;
+      }
       const { startWebServer } = await import("./web/server.js");
-      const port = Number(options.port) || 3025;
-      const host = options.host || "0.0.0.0";
+      const projectWorker = process.env.BURT_PROJECT_WORKER === "1" && typeof process.send === "function";
+      if (projectWorker) process.once("disconnect", () => process.exit(0));
+      const port = projectWorker ? 0 : Number(options.port) || 3025;
+      const host = projectWorker ? "127.0.0.1" : options.host || "0.0.0.0";
       await startWebServer({
-        cwd: process.cwd(),
+        cwd,
         port,
         host,
+        projectWorker,
       });
     });
 
@@ -118,7 +128,7 @@ async function main(): Promise<void> {
     .description("View or edit configuration")
     .option("--global", "Edit global config")
     .option("--project", "Edit project config")
-    .action(async (options: Record<string, unknown>) => {
+    .action(async () => {
       // TODO: Implement config management UI
       const config = await loadConfig(process.cwd());
       console.log(JSON.stringify(config, null, 2));

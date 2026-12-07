@@ -49,7 +49,7 @@ describe("plugin hooks", () => {
     expect(hooks.map((x) => x.event)).toEqual(["preToolUse", "postToolUse", "preToolUse"]);
 
     const calls: string[] = [];
-    const [bash, write, grep] = withHooks([fakeTool("bash", calls), fakeTool("file_write", calls), fakeTool("grep", calls)], hooks, dir);
+    const [bash, write, grep] = withHooks([fakeTool("bash", calls), fakeTool("file_write", calls), fakeTool("grep", calls)], hooks);
 
     await expect(bash.call({ command: "rm -rf /" }, ctx(dir))).rejects.toThrow(/Guard.*no recursive deletes/);
     const ok = await bash.call({ command: "ls" }, ctx(dir));

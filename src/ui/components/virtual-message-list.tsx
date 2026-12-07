@@ -4,7 +4,7 @@
  * Only renders visible messages to maintain performance.
  */
 
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { Box, Text } from "ink";
 import type { Message } from "../../core/types.js";
 import { MessageRow } from "./message-row.js";
@@ -17,13 +17,6 @@ interface VirtualMessageListProps {
   messages: Message[];
   maxHeight?: number;
 }
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const DEFAULT_ITEM_HEIGHT = 3; // Approximate lines per message
-const OVERSCAN = 5; // Render extra items above/below viewport
 
 // ---------------------------------------------------------------------------
 // Component

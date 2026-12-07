@@ -7,6 +7,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 describe("provider usage accounting", () => {
+  it("keeps usage totals after removing the deleted chat's saved run content", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "burt-usage-deletion-"));
+    const store = await PlatformStore.open(dir);
+    try {
+      const deleted = store.createRun("chat", "old prompt", "old");
+      const kept = store.createRun("chat", "new prompt", "new");
+      store.appendEvent(deleted.id, "burt", "message", "old reply");
+      store.appendEvent(deleted.id, "burt", "usage", "", usageData("claude-sonnet-4-6", openAIUsage({ prompt_tokens: 100, completion_tokens: 15 })));
+      const usage = store.usageSince(0);
+      store.clearChatRuns("old");
+      expect(store.listRuns().map(run => run.id)).toEqual([kept.id]);
+      expect(store.getRun(deleted.id)).toBeNull();
+      expect(store.listEvents(deleted.id).map(event => event.type)).toEqual(["usage"]);
+      expect(store.usageSince(0)).toEqual(usage);
+    } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
   it("counts the cached subset of OpenAI-compatible input once", () => {
     const u = openAIUsage({ prompt_tokens: 2048, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 1024 } });
     expect(u).toEqual({ inputTokens: 1024, outputTokens: 30, cacheReadTokens: 1024 });
@@ -17,6 +33,15 @@ describe("provider usage accounting", () => {
     expect(openAIUsage({ prompt_tokens: 10, prompt_tokens_details: { cached_tokens: 50 } }).inputTokens).toBe(0);
     expect(openAIUsage({ prompt_tokens: 10, prompt_tokens_details: { cached_tokens: -2 } }).inputTokens).toBe(10);
     expect(openAIUsage({})).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 });
+  });
+  it("splits compatible cache reads and writes without counting aliases or TTL copies twice", () => {
+    const u = openAIUsage({ prompt_tokens: 100, completion_tokens: 9, prompt_tokens_details: {
+      cached_tokens: 30, cache_write_tokens: 50, cache_creation_input_tokens: 50,
+      cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 30 },
+    } });
+    expect(u).toEqual({ inputTokens: 20, outputTokens: 9, cacheReadTokens: 30, cacheWriteTokens: 50, cacheWrite1hTokens: 30 });
+    expect(totalInputTokens(u)).toBe(100);
+    expect(costOf({ input: 2, output: 4, cacheRead: 1, cacheWrite: 3, cacheWrite1h: 5 }, usageData("q", u))).toBeCloseTo(.000316);
   });
   it("prices disjoint Anthropic input, reads, 5m writes and 1h writes", () => {
     const u = anthropicUsage({ input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 500, cache_creation_input_tokens: 300, cache_creation: { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 100 } });

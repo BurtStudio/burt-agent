@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback, useRef, useMemo } from "react";
-import { Box, Text, useApp } from "ink";
+import { Box, Text } from "ink";
 import type { Message, QueryEvent } from "../../core/types.js";
 import type { Provider } from "../../providers/provider.js";
 import type { Tool } from "../../core/tool.js";
@@ -49,7 +49,6 @@ interface REPLProps {
 // ---------------------------------------------------------------------------
 
 export function REPL({ provider, config, tools, initialPrompt }: REPLProps) {
-  const { exit } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingText, setStreamingText] = useState<string | null>(null);
@@ -61,7 +60,7 @@ export function REPL({ provider, config, tools, initialPrompt }: REPLProps) {
     reason?: string;
     resolve: (allow: boolean) => void;
   } | null>(null);
-  const [showThinking, setShowThinking] = useState(config.showThinking);
+  const [showThinking] = useState(config.showThinking);
   const abortControllerRef = useRef<AbortController | null>(null);
   const initialPromptHandled = useRef(false);
   const pendingPermissionResolve = useRef<((allow: boolean) => void) | null>(null);
@@ -214,7 +213,6 @@ export function REPL({ provider, config, tools, initialPrompt }: REPLProps) {
 
   const handleSlashCommand = useCallback(
     async (input: string) => {
-      const commands = getCommands();
       const context = {
         cwd: process.cwd(),
         messages,

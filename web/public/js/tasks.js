@@ -12,7 +12,7 @@ import {
 const root = () => document.getElementById("view-tasks");
 const visible = () => active && !document.hidden && root() && !root().hidden;
 const state = {
-  tasks: [], agents: [], groups: [], runs: {}, pending: [], concurrency: null,
+  tasks: [], agents: [], groups: [], runs: {}, pending: [], drafts: [], concurrency: null,
   usageToday: 0, spentToday: 0, budget: { dailyUsd: 0 }, loaded: false,
   assignee: "agent:burt", prompt: "", busy: false, error: "", loadError: "", notice: "",
   query: "", statusFilter: "all", ownerFilter: "all", tab: "overview", progressTab: "progress",
@@ -101,6 +101,7 @@ async function load() {
       // /api/tasks returns summaries for every associated run, not an unrelated
       // recent-runs window. Preserve live and all other supplied run metadata.
       state.runs = Object.fromEntries((Array.isArray(tasks.runs) ? tasks.runs : []).map(run => [run.id, run])); state.pending = inbox.pending;
+      state.drafts = (inbox.drafts || []).filter(draft => draft.status === "draft" && draft.runId);
       state.usageToday = context.usage.reduce((sum, usage) => sum + (usage.input || 0) + (usage.output || 0), 0);
       state.spentToday = context.spentToday ?? 0; state.costKnown = context.costKnown; state.budget = context.budget ?? { dailyUsd: 0 };
       state.loaded = true; state.loadError = ""; render();
@@ -218,7 +219,7 @@ function taskCard(task) {
     h("div", { class: "task-top" }, avatar(task), h("div", { class: "col" }, h("b", {}, task.title), h("span", { class: "muted small" }, `${o.name}${o.role ? ` · ${o.role}` : ""}`)), taskPill(task)),
     h("span", { class: "branch-chip mono" }, `⎇ ${task.branch}`),
     h("span", { class: "small task-progress" }, progressText(task.progress)),
-    waits.length ? h("a", { class: "task-ask", href: "#inbox" }, formatText(tr("{0} 个操作等待批准", "{0} actions need approval"), [waits.length]), " · ", h("code", {}, `${waits[0].toolName} · ${waits[0].summary}`)) : null,
+    waits.length ? h("a", { class: "task-ask", href: `#runs/${encodeURIComponent(task.runId)}` }, formatText(tr("{0} 个操作等待批准", "{0} actions need approval"), [waits.length]), " · ", h("code", {}, `${waits[0].toolName} · ${waits[0].summary}`)) : null,
     task.status === "running" ? unknownProgress(task) : null,
     h("div", { class: "task-meta mono" }, h("span", {}, t("usage.tokens", { n: tokens((run?.inputTokens ?? 0) + (run?.outputTokens ?? 0)) }), run ? ` · ${run.costKnown === false ? "—" : usd(run.costUsd)}` : ""), h("span", {}, run ? duration(run.startedAt, run.endedAt) : "—")),
     h("div", { class: "task-actions" }, ...taskActions(task)));
@@ -266,8 +267,8 @@ function permissionRow(permission) {
     title: permission.title || tr("工具操作需要确认", "Tool action needs approval"), status: statusPill("awaiting"),
     source: `${a ? agentText(a, "name") : permission.agentName || "Burt"} · ${permission.toolName}`,
     reason: `${permission.summary}${permission.reason ? ` · ${reasonText(permission.reason)}` : ""}`, iconName: "shield", tone: "warn",
-    actions: [permission.runId ? h("a", { class: "btn small", href: `#runs/${encodeURIComponent(permission.runId)}` }, tr("查看", "View")) : null,
-      permission.kind ? h("a", { class: "btn small", href: "#inbox" }, tr("答复请求", "Reply to request")) : button(tr("允许一次", "Allow once"), () => answer(permission, "allow"), key), button(tr("拒绝", "Deny"), () => answer(permission, "deny"), key)].filter(Boolean),
+    actions: [permission.runId ? h("a", { class: "btn small", href: `#runs/${encodeURIComponent(permission.runId)}` }, permission.kind ? tr("处理请求", "Handle request") : tr("查看", "View")) : null,
+      !permission.kind ? button(tr("允许一次", "Allow once"), () => answer(permission, "allow"), key) : null, button(tr("拒绝", "Deny"), () => answer(permission, "deny"), key)].filter(Boolean),
   });
 }
 function progressRow(task) {
@@ -309,7 +310,12 @@ function overview(tasks, attention) {
   const allQueued = state.tasks.filter(task => task.status === "queued").sort((a, b) => a.createdAt - b.createdAt);
   const queued = allQueued.filter(task => tasks.some(t => t.id === task.id));
   const recent = tasks.filter(completed).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
-  const attentionCount = taskRows.length + permissions.length;
+  const drafts = state.drafts.map(draft => attentionRow({
+    title: tr("GitHub 评论草稿", "GitHub comment draft"), source: `${draft.repository} #${draft.number}`,
+    iconName: "shield", tone: "warn",
+    actions: [h("a", { class: "btn small", href: `#runs/${encodeURIComponent(draft.runId)}` }, tr("审阅草稿", "Review draft"))],
+  }));
+  const attentionCount = taskRows.length + permissions.length + drafts.length;
   const runningControls = segmentTabs([["progress", tr("进度", "Progress")], ["timeline", tr("时间线", "Timeline")]], state.progressTab, value => { state.progressTab = value; renderBody(); }, tr("任务进度视图", "Task progress view"));
   const runningCard = section(tr("进行中", "Running"), running.length, null,
     ...(running.length ? running.map(state.progressTab === "progress" ? progressRow : timelineRow) : [noItems(tr("当前没有进行中的任务", "No tasks are running"))]),
@@ -317,7 +323,7 @@ function overview(tasks, attention) {
   runningCard.querySelector(".console-card-head").append(runningControls);
   return h("div", { class: "console-layout tasks-console" },
     h("div", { class: "console-main" },
-      section(tr("需要你处理", "Needs your attention"), attentionCount, "#inbox", ...(attentionCount ? [...taskRows.map(attentionTask), ...permissions.map(permissionRow)] : [noItems(tr("暂时没有需要处理的事项", "Nothing needs your attention"), tr("待合并、失败或请求批准的任务会显示在这里。", "Tasks awaiting merge, failed tasks and approval requests appear here."))])),
+      section(tr("需要你处理", "Needs your attention"), attentionCount, null, ...(attentionCount ? [...taskRows.map(attentionTask), ...permissions.map(permissionRow), ...drafts] : [noItems(tr("暂时没有需要处理的事项", "Nothing needs your attention"), tr("待合并、失败或请求批准的任务会显示在这里。", "Tasks awaiting merge, failed tasks and approval requests appear here."))])),
       runningCard),
     h("aside", { class: "console-side" }, todayStats(),
       section(tr("排队与最近完成", "Queued and recently completed"), queued.length + recent.length, "#tasks/list",

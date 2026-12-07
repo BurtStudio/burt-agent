@@ -4,8 +4,7 @@
  * Sets up providers and renders the REPL.
  */
 
-import React from "react";
-import { Box, Text } from "ink";
+import { Box } from "ink";
 import type { Provider } from "./providers/provider.js";
 import type { Tool } from "./core/tool.js";
 import type { BurtConfig } from "./config/defaults.js";

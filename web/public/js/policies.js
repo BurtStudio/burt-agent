@@ -117,6 +117,7 @@ function move(i, d) {
 
 function row(r, i) {
   const labels = { tool: tr("工具", "Tool"), scope: tr("智能体", "Agent"), action: tr("动作", "Action"), pattern: tr("匹配模式", "Pattern"), reason: tr("原因", "Reason") };
+  const cell = (key, input) => h("td", {}, h("span", { class: "settings-rule-caption", "aria-hidden": "true" }, labels[key]), input);
   const sel = (opts, value, key, cls = "") => {
     const s = h("select", { class: `input ${cls}`, "aria-label": labels[key] }, ...opts.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
     s.addEventListener("change", () => { r[key] = s.value; render(); });
@@ -133,11 +134,11 @@ function row(r, i) {
   const hit = test.result?.ruleId === r.id;
   return h("tr", { class: hit ? "hit" : "" },
     h("td", { class: "mono muted" }, String(i + 1)),
-    h("td", {}, sel(TOOLS.map((t) => [t, t === "*" ? tr("任意工具", "Any tool") : t]), r.tool, "tool", "mono")),
-    h("td", {}, text("pattern", tr("全部", "All"), "mono")),
-    h("td", {}, sel([["*", tr("所有智能体", "All agents")], ...agents.map((a) => [a.id, agentText(a, "name")])], r.scope, "scope")),
-    h("td", {}, sel(ACTIONS.map(([v, zh, en]) => [v, tr(zh, en)]), r.action, "action", `act-${r.action}`)),
-    h("td", {}, text("reason", tr("原因（显示给你）", "Reason (shown to you)"))),
+    cell("tool", sel(TOOLS.map((t) => [t, t === "*" ? tr("任意工具", "Any tool") : t]), r.tool, "tool", "mono")),
+    cell("pattern", text("pattern", tr("全部", "All"), "mono")),
+    cell("scope", sel([["*", tr("所有智能体", "All agents")], ...agents.map((a) => [a.id, agentText(a, "name")])], r.scope, "scope")),
+    cell("action", sel(ACTIONS.map(([v, zh, en]) => [v, tr(zh, en)]), r.action, "action", `act-${r.action}`)),
+    cell("reason", text("reason", tr("原因（显示给你）", "Reason (shown to you)"))),
     h("td", { class: "nowrap" },
       h("button", { type: "button", class: "icon-btn", "aria-label": tr("上移", "Move up"), disabled: i === 0, onclick: () => move(i, -1) }, "↑"),
       h("button", { type: "button", class: "icon-btn", "aria-label": tr("下移", "Move down"), disabled: i === rules.length - 1, onclick: () => move(i, 1) }, "↓"),
@@ -159,7 +160,10 @@ function render() {
   const resText = !res ? null : res.behavior === "error" ? res.reason
     : `${(behaviorLabels[res.behavior] ?? res.behavior)} — ${res.ruleId ? formatText(tr("命中第 {0} 条", "matched rule {0}"), [rules.findIndex((r) => r.id === res.ruleId) + 1]) : res.fromConfig ? tr("命中配置文件里的规则", "matched a rule from the config file") : res.source === "session" ? tr("本次会话已允许过", "allowed earlier this session") : tr("没有命中规则，默认询问", "no rule matched; asks by default")}${res.reason ? ` · ${reasonText(res.reason)}` : ""}`;
   fill(p,
-    h("div", { class: "card" },
+    h("div", { class: "settings-jump" },
+      ...[["settings-permission-rules", tr("权限规则", "Permission rules")], ["settings-rule-test", tr("试一下", "Try it")], ...(sbx ? [["settings-sandbox", tr("沙箱设置", "Sandbox settings")]] : [])].map(([id, title]) =>
+        h("button", { type: "button", class: "btn small", onclick: () => { const group = document.getElementById(id); group.scrollIntoView({ block: "start" }); group.focus({ preventScroll: true }); } }, title))),
+    h("div", { class: "card", id: "settings-permission-rules", tabindex: -1 },
       h("div", { class: "row wrap" }, h("h3", {}, tr("权限规则", "Permission rules")), h("div", { class: "spacer" }),
         h("button", { type: "button", class: "btn", onclick: () => { rules.push({ id: "", tool: "bash", pattern: "", scope: "*", action: "ask", reason: "" }); render(); } }, tr("添加规则", "Add rule")),
         h("button", { type: "button", class: "btn", onclick: resetDefaults }, tr("恢复默认", "Restore defaults")),
@@ -168,19 +172,22 @@ function render() {
       h("span", { class: "muted small" }, tr("「匹配」留空表示该工具的所有调用；多个模式用逗号分隔，支持 * 通配。拒绝规则永远优先，其次是本次会话里你点过的「都允许」，再按顺序取第一条匹配的规则；都不匹配就询问。只读智能体另外禁止一切写操作。", "Empty pattern = every call of that tool; separate patterns with commas, * is a wildcard. Deny rules always win; then anything you allowed for this session; then the first matching rule from the top. No match means ask. Read-only agents additionally can't write.")
         + (configRules ? formatText(tr(" 配置文件里另有 {0} 条规则排在这些前面。", " {0} rules from the config file come first."), [configRules]) : "")),
       status ? h("div", { class: `status ${status.ok ? "ok" : "err"}` }, status.text) : null,
-      h("div", { class: "table-wrap" }, h("table", { class: "rules" },
+      h("div", { class: "table-wrap settings-permission-table" }, h("table", { class: "rules" },
         h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, tr("工具", "Tool")), h("th", {}, tr("匹配", "Pattern")), h("th", {}, tr("适用", "Applies to")), h("th", {}, tr("动作", "Action")), h("th", {}, tr("原因", "Reason")), h("th", {}))),
         h("tbody", {}, ...rules.map(row))))),
-    h("div", { class: "card" },
+    h("div", { class: "card", id: "settings-rule-test", tabindex: -1 },
       h("h3", {}, tr("试一下", "Try it")),
       h("span", { class: "muted small" }, tr("看看某个操作会被怎么处理（按已保存的规则）。", "See how an action would be handled (uses saved rules).")),
       h("div", { class: "composer-mini" }, aSel, tSel, tVal, h("button", { type: "button", class: "btn primary", onclick: runTest }, tr("检查", "Check"))),
       resText ? h("div", { class: `status ${res.behavior === "allow" ? "ok" : res.behavior === "ask" ? "" : "err"}` }, resText) : null),
-    ...sandboxCards(),
+    sbx ? h("div", { class: "settings-stack", id: "settings-sandbox", tabindex: -1 }, ...sandboxCards()) : null,
     h("div", { class: "card note" },
       h("h3", {}, tr("外部智能体不受这些规则约束", "External agents are not governed by these rules")),
       h("span", { class: "muted small" }, tr("OpenClaw、Hermes 这类外部智能体用它们自己的工具执行，Burt 管不到。所以它们只能通过任务运行：每个任务在独立的工作副本和分支里进行，合并回你的分支之前一定要你确认。", "OpenClaw, Hermes and other external agents use their own tools, which Burt can't govern. They only run through tasks: each task works in its own copy and branch, and nothing merges back without your OK."))));
 }
 
-registerSettingsTab("policies", () => { load().catch((e) => { status = { ok: false, text: e.message }; render(); }); });
+registerSettingsTab("policies", () => {
+  if (saved && dirty()) { render(); return; }
+  load().catch((e) => { status = { ok: false, text: e.message }; render(); });
+});
 document.addEventListener("burt:lang", () => render());

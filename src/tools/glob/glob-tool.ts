@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { resolve, isAbsolute, relative } from "node:path";
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { buildTool } from "../../core/tool.js";
 import type { ToolResult, ToolUseContext } from "../../core/tool.js";
 import { registerTool } from "../../core/tool-registry.js";

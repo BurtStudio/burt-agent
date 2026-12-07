@@ -1,0 +1,57 @@
+.codex-shell { display: flex; flex-direction: column; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--bg); }
+.codex-top, .codex-new-row, .codex-thread-head, .codex-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.codex-top { padding: 14px var(--page-gutter); border-bottom: 1px solid var(--border); }
+.codex-thread-head h2 { margin: 0; font-size: var(--type-section); overflow-wrap: anywhere; }
+.codex-top h1 { display: flex; align-items: center; gap: 9px; }
+.codex-entry { color: var(--text); text-decoration: none; }
+.codex-top #codex-connection { flex: 1 1 200px; margin: 0; }
+.codex-new-row { padding: 10px var(--page-gutter); border-bottom: 1px solid var(--divider); }
+.codex-new-row .input { width: min(260px, 100%); }
+.codex-feedback { color: var(--danger); margin: 6px 18px; }
+.codex-feedback:empty { display: none; }
+.codex-main { display: grid; grid-template-columns: minmax(200px, 292px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; overflow: hidden; min-height: 0; }
+.codex-catalog { position: relative; min-width: 0; padding: 10px; overflow: auto; scrollbar-gutter: stable; border-inline-end: 1px solid var(--border); }
+.codex-catalog summary { display: none; }
+.codex-catalog-head { margin-bottom: 8px; }
+.codex-list { display: grid; gap: 3px; }
+.codex-chat-link { display: flex; min-height: 44px; align-items: center; gap: 8px; color: var(--text); text-decoration: none; border-radius: 9px; padding: 6px 8px; }
+.codex-chat-link:hover, .codex-chat-link[aria-current="page"] { background: var(--seg-bg); }
+.codex-chat-link > .codex-logo { flex: none; }
+.codex-chat-label { display: grid; flex: 1; min-width: 0; }
+.codex-chat-state { color: var(--muted); white-space: nowrap; }
+.codex-chat-state[data-status="active"] { color: var(--info-text); }
+#codex-more { margin-top: 8px; }
+.codex-pane { display: flex; min-width: 0; min-height: 0; overflow: hidden; justify-content: center; }
+#codex-empty { align-self: center; padding: 14px; text-align: center; }
+.codex-conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: min(100%, 920px); padding: 0 14px 14px; }
+.codex-thread-head { justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+#codex-older { align-self: center; min-height: 44px; margin: 5px 0; }
+.codex-history { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 4px; }
+.codex-item { display: grid; grid-template-columns: auto 1fr; align-self: flex-start; column-gap: 8px; max-width: 100%; }
+.codex-item[data-kind="userMessage"] { align-self: flex-end; max-width: 90%; }
+.codex-item-text { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.codex-item[data-kind="userMessage"] .codex-item-text { background: var(--bubble); padding: 8px 12px; border-radius: 12px; }
+.codex-item[data-kind="commandExecution"], .codex-item[data-kind="fileChange"] { grid-template-columns: minmax(0, 1fr); min-width: 0; width: min(100%, 480px); border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; }
+.codex-item .tool-activity { grid-column: 1 / -1; }
+.codex-item[data-kind="commandExecution"] .codex-item-text, .codex-item[data-kind="fileChange"] .codex-item-text { padding: 0 12px 8px; font-family: var(--mono); font-size: 12px; }
+.codex-item .codex-item-text:empty { display: none; }
+.codex-approvals { display: grid; gap: 8px; overflow-y: auto; max-height: 26dvh; margin-bottom: 8px; }
+.codex-approvals:empty { display: none; }
+.codex-approvals .perm p { margin: 0; }
+.codex-approvals code { max-height: 100px; overflow: auto; }
+.codex-compose { display: grid; gap: 8px; }
+.codex-compose textarea { resize: vertical; max-height: min(24dvh, 160px); }
+.codex-controls { align-items: end; }
+.codex-controls label { flex: 1 1 135px; min-width: 0; }
+.codex-controls label select { display: block; width: 100%; }
+@media (max-width: 760px) {
+  .codex-top, .codex-new-row { padding: 6px 10px; gap: 5px; }
+  .codex-top #codex-connection { flex: 1 1 100%; order: 2; }
+  .codex-main { display: flex; flex-direction: column; }
+  .codex-catalog { flex-shrink: 0; max-height: 34dvh; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .codex-catalog summary { display: list-item; cursor: pointer; min-height: 44px; padding-block: 10px; }
+  .codex-pane { flex: 1; }
+  .codex-conversation { padding: 0 10px 8px; }
+  .codex-shell :is(.btn, select) { min-height: 44px; }
+  .codex-shell :is(textarea, select) { font-size: 16px; }
+}

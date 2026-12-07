@@ -1,6 +1,10 @@
 // Same-origin API helpers. Auth (Basic) and Origin are handled by the browser.
 import { translateError } from "./i18n.js";
 
+export const projectPrefix = location.pathname.match(/^\/projects\/(?:current|[0-9a-f-]{36})(?=\/)/)?.[0] ?? "";
+export const projectPath = path => projectPrefix + path;
+export const workspaceStorageKey = key => projectPrefix && projectPrefix !== "/projects/current" ? key + projectPrefix : key;
+
 function responseError(data, status) {
   const error = new Error(translateError(data.error || `HTTP ${status}`));
   error.status = status;
@@ -8,14 +12,14 @@ function responseError(data, status) {
 }
 
 export async function getJson(path, { signal } = {}) {
-  const r = await fetch(path, { signal, headers: { Accept: "application/json" } });
+  const r = await fetch(projectPath(path), { signal, headers: { Accept: "application/json" } });
   const data = await r.json().catch(() => ({}));
   if (!r.ok || data.error) throw responseError(data, r.status);
   return data;
 }
 
 export async function sendJson(path, body, method = "POST") {
-  const r = await fetch(path, {
+  const r = await fetch(projectPath(path), {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
@@ -46,6 +50,8 @@ export async function readSse(res, onEvent) {
     }
   }
 }
+
+export const PROJECT_SIDEBAR_KEY = "burt-project-sidebar";
 
 /** Small DOM helper: h("div", { class: "x", onclick }, child, "text") */
 export function h(tag, attrs, ...children) {
@@ -91,6 +97,8 @@ export const ICONS = {
   folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
   file: ["M6 3h8l4 4v14H6z", "M14 3v4h4"],
   close: ["M6 6l12 12M18 6L6 18"],
+  more: [{ tag: "circle", cx: 5, cy: 12, r: 1 }, { tag: "circle", cx: 12, cy: 12, r: 1 }, { tag: "circle", cx: 19, cy: 12, r: 1 }],
+  trash: ["M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"],
   shield: ["M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"],
   diff: ["M12 5v14M5 12h14"],
 };

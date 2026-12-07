@@ -141,7 +141,10 @@ export function memoryPrompt(store: PlatformStore, ctx: { agentId?: string; grou
   return { text: "\n\n## Memory\nFacts confirmed by the user:\n" + items.map((m) => `- ${m.text}`).join("\n"), count: items.length };
 }
 
-export function rememberTool(store: PlatformStore, cwd: string, agentName: string, ctx: { agentId?: string; groupId?: string }): Tool {
+export function rememberTool(store: PlatformStore, cwd: string, agentName: string, ctx: {
+  agentId?: string; groupId?: string;
+  writeObsidian?: (text: string, personal: boolean) => Promise<string>;
+}): Tool {
   return buildTool({
     name: "remember",
     description: "Suggest a fact to remember long-term (the user confirms it)",
@@ -149,10 +152,11 @@ export function rememberTool(store: PlatformStore, cwd: string, agentName: strin
       text: z.string().describe("One short, durable fact worth remembering"),
       scope: z.enum(["project", "user", "agent", "group"]).optional().describe("project (default), user preference, this agent only, or this group"),
     }),
-    prompt: () => "Suggest one durable fact to remember across sessions (conventions, decisions, user preferences). It is saved only after the user confirms it. Do not store secrets.",
+    prompt: () => "Suggest one durable fact to remember across sessions (conventions, decisions, user preferences). It is saved only after the user confirms it. When the user explicitly asks to remember something, use this tool and report its result accurately. Do not store secrets.",
     isReadOnly: () => true,
     async call(input) {
       const scope = (input.scope ?? "project") as MemoryScope;
+      if (ctx.writeObsidian && (scope === "project" || scope === "user")) return { data: await ctx.writeObsidian(input.text, scope === "user") };
       const scopeId = scope === "agent" ? ctx.agentId ?? "" : scope === "group" ? ctx.groupId ?? "" : "";
       if (/(api[_-]?key|password|secret|token)\s*[:=]/i.test(input.text)) return { data: "Not saved: memories must not contain secrets." };
       addMemory(store, cwd, { scope, scopeId, text: input.text, source: `${agentName} 建议`, status: "pending" });

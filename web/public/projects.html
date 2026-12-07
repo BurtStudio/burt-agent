@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <title>Burt</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./app.css">
+    <link rel="stylesheet" href="./projects.css">
+    <link rel="stylesheet" href="./settings.css">
+    <script type="module" src="./js/projects.js"></script>
+  </head>
+  <body class="project-shell">
+    <header id="mac-title-bar" hidden></header>
+    <p id="projects-startup" class="muted" role="status"></p>
+    <section id="projects-empty" class="projects-empty" hidden>
+      <aside id="empty-rail" class="rail expanded">
+        <div class="rail-logo"><span class="burt-app-icon" aria-hidden="true"></span><strong class="rail-wordmark">Burt</strong></div>
+        <div id="local-navigation" hidden></div>
+        <p class="empty-projects-label muted small" id="empty-projects-label" hidden></p>
+        <a id="empty-settings" class="rail-btn" href="#shared-settings" data-i18n-aria="settings.title">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+          <span data-i18n="settings.title">设置</span>
+        </a>
+      </aside>
+      <section class="project-start" id="project-start" aria-labelledby="project-start-title">
+        <div class="project-start-content">
+          <span id="project-start-icon" class="project-start-icon" aria-hidden="true"></span>
+          <h1 id="project-start-title"></h1>
+          <p id="project-start-description" class="muted"></p>
+          <div class="project-start-actions">
+            <a class="btn primary" id="project-start-local" href="#local-agents" hidden></a>
+            <button id="project-start-open" class="btn primary" type="button" aria-haspopup="dialog"></button>
+            <button id="project-start-new" class="btn" type="button" aria-haspopup="dialog"></button>
+          </div>
+        </div>
+      </section>
+      <section class="view settings" id="view-settings" aria-labelledby="shared-settings-title" hidden>
+        <header class="page-head settings-header">
+          <h1 id="shared-settings-title" data-i18n="settings.title">设置</h1>
+          <a class="btn" href="#" data-i18n="settings.backToProjects">返回项目</a>
+        </header>
+        <div class="settings-layout">
+          <nav class="settings-nav" aria-label="Settings" data-i18n-aria="settings.title">
+            <div class="settings-nav-group">
+              <a class="settings-link" href="#shared-settings/general" data-tab="general"><span data-i18n="settings.general">通用</span></a>
+              <a class="settings-link" href="#shared-settings/models" data-tab="models"><span data-i18n="settings.models">模型与密钥</span></a>
+            </div>
+          </nav>
+          <label class="settings-section-picker">
+            <span class="sr-only" data-i18n="settings.title">设置</span>
+            <select class="input" id="settings-section"></select>
+          </label>
+          <div class="settings-content">
+            <div class="settings-section-head"><h2 id="settings-section-title"></h2><p id="settings-section-hint" class="muted"></p></div>
+            <div class="settings-general" data-panel="general">
+              <a class="btn" id="shared-settings-local-agents" href="#local-agents/setup" hidden></a>
+              <section class="settings-group" aria-labelledby="shared-language">
+                <h3 id="shared-language" data-i18n="settings.language">语言</h3>
+                <div class="settings-rows" id="settings-language-rows"></div>
+              </section>
+              <section class="settings-group" aria-labelledby="shared-appearance">
+                <h3 id="shared-appearance" data-i18n="settings.appearance">外观</h3>
+                <div class="settings-rows" id="settings-appearance-rows"></div>
+              </section>
+              <details class="settings-info">
+                <summary data-i18n="settings.about">关于</summary>
+                <dl class="kv">
+                  <dt data-i18n="settings.version">版本</dt><dd class="mono" id="set-version">—</dd>
+                  <dt data-i18n="settings.license">许可证</dt><dd>MIT</dd>
+                </dl>
+              </details>
+              <details class="settings-info" id="set-run"></details>
+            </div>
+            <div class="models-layout" id="models-layout" data-panel="models" hidden></div>
+          </div>
+        </div>
+      </section>
+      <main class="local-page" id="local-page" aria-labelledby="local-page-title" hidden></main>
+    </section>
+    <main id="project-workbenches"></main>
+  </body>
+</html>

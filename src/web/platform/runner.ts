@@ -32,6 +32,7 @@ import { previewCheckTool } from "./preview-check.js";
 import { createAutoPreviewController, type AutoPreviewController } from "./auto-preview.js";
 import type { PreviewCheckSummary } from "./preview-check-types.js";
 import { runRemoteAgent } from "./a2a-runner.js";
+import { askLocalAgent, isLocalAgent, loadLocalConnections } from "../local-agent-connections.js";
 
 export interface ResolvedModel { provider: Provider; model: string; label: string }
 
@@ -52,6 +53,8 @@ export interface RunEnv {
   hookTools?: (tools: Tool[], cwd: string) => Tool[];
   /** Resolve only this agent's origin-bound credentials; never expose them in Agent JSON. */
   a2aHeaders?: (agent: Agent) => Record<string, string>;
+  /** Desktop profile containing the explicitly selected local connections. */
+  localAgentDataDir?: string;
 }
 
 export interface AgentRunOptions {
@@ -90,12 +93,28 @@ export async function runAgent(agent: Agent, prompt: string, env: RunEnv, opts: 
   try {
     if (agent.adapter === "cli") return await runCli(agent, prompt, env, opts);
     if (agent.adapter === "a2a") return await runRemoteAgent(agent, prompt, env, opts);
+    if (agent.adapter === "local") return await runLocalAgent(agent, prompt, env, opts);
     return await runLoop(agent, prompt, env, opts);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     record(env, opts.runId, agent.id, "error", error);
     return { ok: false, text: "", inputTokens: 0, outputTokens: 0, stopped: opts.signal.aborted, error };
   }
+}
+
+async function runLocalAgent(agent: Agent, prompt: string, env: RunEnv, opts: AgentRunOptions): Promise<AgentRunResult> {
+  const dir = env.localAgentDataDir;
+  const source = agent.endpoint;
+  if (!dir || !isLocalAgent(source)) throw new Error("Check this agent in Local setup");
+  const config = await loadLocalConnections(dir);
+  const label = source === "openclaw" ? "OpenClaw" : "Hermes";
+  const task = [agent.role, agent.prompt, opts.extraSystem, prompt].filter(Boolean).join("\n\n");
+  record(env, opts.runId, agent.id, "model", label);
+  const text = await askLocalAgent(source, config, dir, opts.cwd, `${opts.runId}-${agent.id}`, task, opts.signal, () => {});
+  record(env, opts.runId, agent.id, "message", text);
+  record(env, opts.runId, agent.id, "usage_unavailable", "", { model: label, usageUnknown: true });
+  record(env, opts.runId, agent.id, "agent_end", "done");
+  return { ok: true, text, inputTokens: 0, outputTokens: 0, stopped: false };
 }
 
 async function runLoop(agent: Agent, prompt: string, env: RunEnv, opts: AgentRunOptions): Promise<AgentRunResult> {
@@ -201,8 +220,8 @@ async function runLoop(agent: Agent, prompt: string, env: RunEnv, opts: AgentRun
         record(env, opts.runId, agent.id, "tool", `${ev.toolName}: ${summarizeToolInput(ev.toolName, call?.input ?? {})}`, { toolName: ev.toolName, ok: !ev.isError });
         break;
       }
-      case "message_complete":
-        flush();
+      case "message_complete": flush(); break;
+      case "usage_report":
         if (ev.usage) {
           inputTokens += totalInputTokens(ev.usage); outputTokens += ev.usage.outputTokens;
           env.store.updateRun(opts.runId, { addInput: totalInputTokens(ev.usage), addOutput: ev.usage.outputTokens });
@@ -211,7 +230,7 @@ async function runLoop(agent: Agent, prompt: string, env: RunEnv, opts: AgentRun
           const run = env.store.getRun(opts.runId);
           const over = env.store.overBudget() ?? (cap && run && run.costUsd >= cap ? `Per-run cost limit reached ($${run.costUsd.toFixed(2)} of $${cap.toFixed(2)})` : null);
           if (over && !local.signal.aborted) { record(env, opts.runId, agent.id, "error", over); budgetStop = over; local.abort(); }
-        }
+        } else record(env, opts.runId, agent.id, "usage_unavailable", "", { model, usageUnknown: true });
         break;
       case "error":
         record(env, opts.runId, agent.id, "error", ev.error.message);

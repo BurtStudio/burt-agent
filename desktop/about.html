@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>About Burt</title>
+  <link rel="stylesheet" href="./about.css">
+  <script src="./about.js" defer></script>
+</head>
+<body>
+  <main aria-labelledby="name">
+    <header>
+      <img id="mark" width="62" height="62" alt="" hidden>
+      <h1 id="name">Burt</h1>
+      <p class="version-line"><span id="version-label"></span> <span id="version" class="mono"></span></p>
+      <p id="description"></p>
+    </header>
+    <p id="build-line" hidden><span id="build-label"></span> <time id="date"></time> <span aria-hidden="true">·</span> <span id="build" class="mono"></span></p>
+    <nav aria-label="Burt">
+      <a id="releases" href="https://github.com/BurtStudio/burt-agent/releases" target="_blank" rel="noopener noreferrer"></a>
+      <a id="source" href="https://github.com/BurtStudio/burt-agent" target="_blank" rel="noopener noreferrer"></a>
+    </nav>
+    <footer>BurtStudio <span aria-hidden="true">·</span> <span id="license">MIT</span></footer>
+  </main>
+</body>
+</html>

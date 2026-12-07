@@ -137,11 +137,15 @@ function detail() {
     h("div", { class: "status" }, tr("命令与 MCP 工具遵守原有权限规则；界面面板只能调用启用时确认的只读接口，插件文件变化后需要重新确认。", "Command and MCP tools keep their permission rules. UI panels can only use approved read-only APIs; file changes require a new review.")));
 }
 
+function pageHeading(loading = false) {
+  return h("header", { class: "page-head wrap" }, h("div", { class: "col" }, h("h1", {}, tr("技能与插件", "Skills & plugins")), h("span", { class: "muted" }, tr("技能教智能体怎么做事（SKILL.md）；插件给它们新的工具（命令行工具、MCP 服务器）或在工具调用前后运行的钩子（burt-plugin.json）。", "Skills teach agents how to do things (SKILL.md); plugins give them new tools (command-line tools, MCP servers) or hooks that run around tool calls (burt-plugin.json)."))),
+      h("div", { class: "spacer" }), h("button", { type: "button", class: "btn", disabled: loading, onclick: importFolder }, tr("从文件夹导入", "Import from folder")), h('button', { class:'btn primary', disabled: loading, onclick:browse }, tr('浏览目录', 'Browse catalog')));
+}
+
 function render() {
   const items = tab === "skills" ? skills : plugins;
   fill(root(),
-    h("header", { class: "page-head wrap" }, h("div", { class: "col" }, h("h1", {}, tr("技能与插件", "Skills & plugins")), h("span", { class: "muted" }, tr("技能教智能体怎么做事（SKILL.md）；插件给它们新的工具（命令行工具、MCP 服务器）或在工具调用前后运行的钩子（burt-plugin.json）。", "Skills teach agents how to do things (SKILL.md); plugins give them new tools (command-line tools, MCP servers) or hooks that run around tool calls (burt-plugin.json)."))),
-      h("div", { class: "spacer" }), h("button", { type: "button", class: "btn", onclick: importFolder }, tr("从文件夹导入", "Import from folder")), h('button', { class:'btn primary', onclick:browse }, tr('浏览目录', 'Browse catalog'))),
+    pageHeading(),
     error ? h("div", { class: "status err" }, error) : null,
     h("div", { class: "subtabs compact", role: "tablist" },
       h("button", { type: "button", role: "tab", class: "subtab", "aria-current": String(tab === "skills"), onclick: () => { tab = "skills"; selected = skills[0]?.id ?? null; render(); } }, `${tr("技能", "Skills")} ${skills.length}`),
@@ -167,5 +171,8 @@ function render() {
   });
 }
 
-registerView("skills", { show() { load().catch((e) => { error = e.message; render(); }); } });
+registerView("skills", { show() {
+  if (!root().firstElementChild) fill(root(), pageHeading(true), h("p", { class: "muted", role: "status" }, tr("加载中…", "Loading…")));
+  load().catch((e) => { error = e.message; render(); });
+} });
 document.addEventListener("burt:lang", () => { if (!root().hidden) render(); });

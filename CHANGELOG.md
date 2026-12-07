@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add desktop project management, project and chat renaming, project agents, and direct chats.
+- Improve desktop settings, chat activity, Git history, and local schedule views.
+- Support searching an Obsidian folder during chats and confirming updates to Markdown notes.
+- Add an iPhone client for a reachable HTTPS Burt server and optional authenticated desktop access through Tailscale.
+
 ## [0.0.1] - 2026-11-21
 
 First public source release. The notes below summarize the project's development milestones.

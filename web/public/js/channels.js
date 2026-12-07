@@ -1,4 +1,4 @@
-import { getJson, sendJson, h } from "./api.js";
+import { getJson, sendJson, h, projectPath } from "./api.js";
 import { tr, formatText, translateError } from "./i18n.js";
 import { field, emptyState, fill } from "./ui.js";
 import { listenWorkspaceEvents } from "./workspace-events.js";
@@ -84,7 +84,7 @@ export function groupChannelCard(draft, onChange) {
           field(tr("事件对象", "Event subject"), choose("github-subject", [["issue", "Issue"], ["pr", "PR"], ["both", tr("PR 和 Issue", "PR and issues")]], github.subject, value => { github.subject = value; })),
           field(tr("任务模板", "Task template"), h("textarea", { class: "input", rows: 3, maxlength: 4000, value: github.promptTemplate, "data-channel-field": "github-template", oninput: event => { github.promptTemplate = event.target.value; changed(); } })),
           h("span", { class: "small muted" }, tr("可用变量", "Available variables"), ": ", h("code", {}, "{{title}}, {{body}}, {{url}}, {{repository}}, {{number}}, {{label}}"))) : null,
-        h("span", { class: "small muted" }, tr("Webhook 接收地址", "Webhook receiver URL")), h("code", { class: "integration-url" }, new URL("/api/hooks/github", location.origin).href),
+        h("span", { class: "small muted" }, tr("Webhook 接收地址", "Webhook receiver URL")), h("code", { class: "integration-url" }, new URL(projectPath("/api/hooks/github"), location.origin).href),
         h("div", { class: "col gap github-secret" }, h("b", {}, tr("全局 Webhook 签名密钥", "Global webhook signing secret")),
           h("span", { class: "small muted" }, !metadata ? tr("加载中…", "Loading…") : metadata.github.secretConfigured ? tr("已配置；旧值不会显示。", "Configured; the saved value is never shown.") : tr("尚未配置签名密钥", "No signing secret configured")),
           h("div", { class: "col gap", role: "radiogroup", "aria-label": tr("签名密钥更新方式", "Signing secret update") }, ...[["keep", tr("保留已保存的密钥", "Keep the saved secret")], ["replace", tr("替换签名密钥", "Replace signing secret")], ["clear", tr("清空签名密钥", "Clear signing secret")]].map(([mode, label]) => h("label", { class: "check" }, h("input", { type: "radio", name: "github-secret-mode", disabled: secretBusy || !metadata, checked: secretMode === mode, "data-channel-field": "secret-" + mode, onchange: () => { clearSecret(); secretMode = mode; paint(); } }), label))),

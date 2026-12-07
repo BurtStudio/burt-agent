@@ -4,6 +4,8 @@ import { t, tr, formatText } from "./i18n.js";
 import { registerView } from "./views.js";
 import { listenWorkspaceEvents } from "./workspace-events.js";
 import { timeline, diffFiles } from "./console-data.js";
+import { approvalFacts } from "./approval-data.js";
+import { updateRunRequests } from "./run-requests.js";
 import {
   agentAvatar, statusPill, tokens, duration, ago, eventRow, eventErrorText, emptyState, fill, usd, openTaskPr, reasonText,
   cardHeader, segmentTabs, statCard, attentionRow, statusLegend, previewCheckBody,
@@ -11,7 +13,7 @@ import {
 
 const root = () => document.getElementById("view-runs");
 const activeRun = run => run && run.live !== false && run.endedAt == null && (run.status === "running" || run.status === "awaiting");
-let runs = [], agents = {}, groups = {}, pending = [], pricing = { budget: {} };
+let runs = [], agents = {}, groups = {}, pending = [], commentDrafts = [], pricing = { budget: {} };
 let selected = null, detail = null, task = null, files = null, diff = "", filesError = "", filesUnavailable = false;
 let tab = "timeline", filter = "all", showAllRecent = false, focusedMember = null, focusPending = false, focusedEvent = null;
 let active = false, stopEvents = null, refreshTimer = null, clockTimer = null;
@@ -105,7 +107,10 @@ async function loadList(needs) {
     }
     if (snapshot.agents) agents = Object.fromEntries(snapshot.agents.agents.map(item => [item.id, item]));
     if (snapshot.groups) groups = Object.fromEntries(snapshot.groups.groups.map(item => [item.id, item]));
-    if (snapshot.inbox) pending = snapshot.inbox.pending;
+    if (snapshot.inbox) {
+      pending = snapshot.inbox.pending;
+      commentDrafts = (snapshot.inbox.drafts || []).filter(item => item.status === "draft" || item.status === "approved");
+    }
     if (snapshot.pricing) pricing = snapshot.pricing;
     if (!selected && runs.length) selected = runs[0].id;
     return true;
@@ -208,7 +213,7 @@ function onWorkspaceEvent(event) {
   else if (event.reason === "groups") scheduleRefresh(100, { groups: true });
   else if (event.reason === "budget" || event.reason === "pricing") scheduleRefresh(100, { pricing: true });
   else scheduleRefresh(100, {
-    runs: true, inbox: event.reason === "permission", detail: relevant,
+    runs: true, inbox: event.reason === "permission" || event.reason === "channels", detail: relevant,
     task: relevant && ["tasks", "run", "member"].includes(event.reason),
   });
 }
@@ -390,20 +395,26 @@ function costCard(run, events) {
     !Object.keys(usage.byAgent).length ? emptyState(tr("暂无用量", "No usage yet"), "") : null,
   ]);
 }
-function attentionCard(run, events) {
-  const requests = replay ? [] : pending.filter(item => item.runId === run.id);
+function attentionCard(run, events, requests) {
   const failures = failureEvents(events), prompt = originalPrompt();
   const body = [];
-  for (const request of requests) body.push(attentionRow({
-    title: (agents[request.agentId] ? agentText(agents[request.agentId], "name") : request.agentName || "Burt") + " · " + request.toolName,
-    status: statusPill("awaiting"), source: request.summary, reason: request.reason ? reasonText(request.reason) : "",
-    iconName: "shield", tone: "warn",
-    actions: [
-      button(tr("拒绝", "Deny"), () => answerPermission(request, "deny"), { disabled: busy.has("permission:" + request.id) }),
-      request.kind ? h("a", { class: "btn small", href: "#inbox" }, tr("答复请求", "Reply to request")) : button(tr("允许一次", "Allow once"), () => answerPermission(request, "allow"), { disabled: busy.has("permission:" + request.id) }),
-      !request.kind ? button(tr("本次会话都允许", "Allow for session"), () => answerPermission(request, "allow", "session"), { disabled: busy.has("permission:" + request.id) }) : null,
-    ],
-  }));
+  for (const request of requests) {
+    const { sessionAllowed, runAllowed, filesKnown, files, rule } = approvalFacts(request);
+    const disabled = busy.has("permission:" + request.id);
+    body.push(attentionRow({
+      title: (agents[request.agentId] ? agentText(agents[request.agentId], "name") : request.agentName || "Burt") + " · " + request.toolName,
+      status: statusPill("awaiting"), source: request.summary, reason: h("div", { class: "col" },
+        rule?.reason || request.reason ? h("span", {}, reasonText(rule?.reason || request.reason)) : null,
+        filesKnown ? h("span", {}, tr("涉及文件", "Affected files"), " · ", h("code", {}, files.join(", "))) : null),
+      iconName: "shield", tone: "warn",
+      actions: [
+        button(tr("拒绝", "Deny"), () => answerPermission(request, "deny"), { disabled }),
+        button(tr("允许一次", "Allow once"), () => answerPermission(request, "allow"), { disabled }),
+        sessionAllowed ? button(tr("本次会话都允许", "Allow for session"), () => answerPermission(request, "allow", "session"), { disabled }) : null,
+        runAllowed ? button(tr("本次运行内允许此工具", "Allow this tool for this run"), () => answerPermission(request, "allow", "run"), { disabled, title: tr("适用于此智能体在本次运行中对同一工具的后续调用。", "Applies to later calls to this tool by the same agent in this run.") }) : null,
+      ],
+    }));
+  }
   for (const event of failures) {
     const key = run.id + ":" + event.seq;
     body.push(attentionRow({
@@ -418,7 +429,7 @@ function attentionCard(run, events) {
     }));
   }
   if (!body.length) body.push(emptyState(replay ? tr("回放只展示历史事件", "Replay shows historical events only") : tr("没有等你确认的操作", "Nothing waiting for you"), replay ? tr("退出回放后可处理当前的权限请求。", "Exit replay to handle current approval requests.") : ""));
-  return card(tr("需要你处理", "Needs your attention"), body, requests.length + failures.length, "#inbox");
+  return card(tr("需要你处理", "Needs your attention"), body, requests.length + failures.length);
 }
 function summaryCard(run, events) {
   const model = viewTimeline(run, events), usage = totals(run, events), cap = Number(pricing.budget?.perTaskUsd) || 0;
@@ -449,9 +460,23 @@ function recentCard() {
 function render() {
   if (!visible()) return;
   const host = root();
+  if (!host.firstElementChild) host.append(
+    h("div", { class: "runs-heading" }),
+    h("section", { class: "run-requests col gap", "aria-label": tr("本次运行的请求", "Requests in this run"), hidden: true }),
+    h("div", { class: "runs-content" }));
+  const [heading, requests, content] = host.children;
+  const runRequests = replay ? [] : pending.filter(item => item.runId === selected);
+  updateRunRequests(requests, {
+    run: selected,
+    requests: runRequests.filter(item => item.kind === "agent-input" || item.kind === "agent-auth"),
+    roster: agents,
+    drafts: replay ? [] : commentDrafts.filter(item => item.runId === selected),
+    refresh: () => scheduleRefresh(0, { inbox: true, runs: true, detail: true }),
+  });
   const eventScroll = host.querySelector(".console-event-list")?.scrollTop;
   if (!detail || detail.run.id !== selected) {
-    fill(host, h("header", { class: "console-head" }, h("h1", {}, tr("运行记录", "Runs"))),
+    fill(heading, h("header", { class: "console-head" }, h("h1", {}, tr("运行记录", "Runs"))));
+    fill(content,
       error ? h("div", { class: "status err", role: "alert" }, error) : null,
       h("div", { class: "console-layout runs-console" }, h("div", { class: "console-main" }, emptyState(selected ? tr("正在读取运行记录…", "Loading run…") : tr("还没有运行记录", "No runs yet"), selected ? "" : tr("对话、任务和群组运行都会记录在这里。", "Chats, tasks and group runs are recorded here."))), h("aside", { class: "console-side" }, recentCard())));
     return;
@@ -460,12 +485,16 @@ function render() {
   const options = [["timeline", tr("时间线", "Timeline")], ["events", tr("事件", "Events")], ["changes", tr("改动", "Changes")], ["cost", tr("花费", "Cost")]];
   const panel = tab === "events" ? eventCard(run, events) : tab === "changes" ? changesCard() : tab === "cost" ? costCard(run, events) : timelineCard(run, events);
   panel.id = "run-view-panel"; panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", `run-view-panel-tab-${tab}`);
-  fill(host, header(run, events),
+  const permissions = runRequests.filter(item => !item.kind);
+  const attention = attentionCard(run, events, permissions);
+  fill(heading, header(run, events));
+  fill(content,
     h("div", { class: "console-tabs row wrap" }, segmentTabs(options, tab, value => { tab = value; render(); if (value === "changes") scheduleRefresh(0, { detail: true, task: true }); }, tr("运行视图", "Run view"), "run-view-panel"), h("span", { class: "spacer" }),
       h("span", { class: "muted small" }, tr("每一步都留痕：随时回放，或回退到检查点。", "Every step is recorded: replay it or return to a checkpoint."))),
     error ? h("div", { class: "status err", role: "alert" }, error) : null, replayBar(),
     h("div", { class: "console-layout runs-console" },
-      h("div", { class: "console-main", id: "runs-detail" }, panel, attentionCard(run, events), tab !== "timeline" && run.summary ? card(tr("结果", "Result"), [h("div", { class: "msg-text small" }, run.summary)]) : null),
+      h("div", { class: "console-main", id: "runs-detail" }, permissions.length ? attention : null, panel, permissions.length ? null : attention,
+        tab !== "timeline" && run.summary ? card(tr("结果", "Result"), [h("div", { class: "msg-text small" }, run.summary)]) : null),
       h("aside", { class: "console-side", id: "runs-list" }, summaryCard(run, events), recentCard())));
   if (eventScroll !== undefined) { const eventList = host.querySelector(".console-event-list"); if (eventList) eventList.scrollTop = eventScroll; }
   if (focusPending && focusedMember) requestAnimationFrame(() => {

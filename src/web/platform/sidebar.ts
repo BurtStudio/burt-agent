@@ -1,4 +1,4 @@
-import type { Budget, Run, Task } from "./store.js";
+import type { Budget, PlatformStore, Run, Task } from "./store.js";
 import type { PendingPermission } from "../permission-broker.js";
 
 export interface SidebarStore {
@@ -8,8 +8,7 @@ export interface SidebarStore {
   /** Process-local active executions, never inferred from stale persisted status. */
   liveRunIds(): string[];
   budget(): Budget;
-  spentSince(since: number): number;
-  costKnownSince?(since: number): boolean;
+  spendSummarySince: PlatformStore["spendSummarySince"];
 }
 export interface SidebarBroker { list(): PendingPermission[] }
 export interface AttentionTask { task: Task; run: Run | null; reasons: ("merge" | "failed" | "permission")[]; pending: PendingPermission[] }
@@ -51,12 +50,16 @@ export function sidebarSnapshot(store: SidebarStore, broker: SidebarBroker, opti
       };
     });
   const today = new Date(now); today.setHours(0, 0, 0, 0);
-  const budget = store.budget();
+  const budget = store.budget(), dayStartedAt = today.getTime();
   return {
     revision: store.workspaceRevision, serverNow: now,
     counts: { needsAttentionTasks: attention.length, pendingPermissions: permissions.length, ...(options.pendingDrafts === undefined ? {} : { pendingDrafts: options.pendingDrafts }) },
     active: active.slice(0, limit), activeTotal: active.length, activeTruncated: active.length > limit,
     pending: { tasks: attention.slice(0, limit), permissions: permissions.slice(0, limit), truncated: attention.length > limit || permissions.length > limit },
-    spend: { spentToday: store.spentSince(today.getTime()), costKnown: store.costKnownSince?.(today.getTime()) ?? true, dailyBudgetUsd: budget.dailyUsd, perTaskBudgetUsd: budget.perTaskUsd, dayStartedAt: today.getTime(), currency: "USD" },
+    spend: {
+      ...store.spendSummarySince(dayStartedAt),
+      dailyBudgetUsd: budget.dailyUsd, perTaskBudgetUsd: budget.perTaskUsd, dayStartedAt,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, currency: "USD",
+    },
   };
 }

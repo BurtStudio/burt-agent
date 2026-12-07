@@ -5,7 +5,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import { anthropicUsage } from "../core/usage.js";
+import { anthropicUsage, isTokenCount } from "../core/usage.js";
 import type {
   Provider,
   MessageCreateParams,
@@ -165,13 +165,14 @@ export function createAnthropicProvider(
         }, { signal: params.abortSignal });
 
         // Handle stream events
+        const handleEvent = createAnthropicEventHandler();
         for await (const event of stream) {
-          yield* handleAnthropicSdkEvent(event);
+          yield* handleEvent(event);
         }
 
         // Wait for final message to get usage
         const message = await stream.finalMessage();
-        if (message.usage) {
+        if (message.usage && isTokenCount(message.usage.input_tokens) && isTokenCount(message.usage.output_tokens)) {
           yield {
             type: "message_complete",
             cost: anthropicUsage(message.usage as any),
@@ -209,67 +210,68 @@ export function createAnthropicProvider(
 /**
  * Handle Anthropic SDK stream events.
  * The SDK provides typed events instead of raw SSE parsing.
+ * Returns a per-invocation handler to avoid cross-request state leaks.
  */
-/** Tracks the currently open content block so deltas can be correlated by id. */
-let currentBlockId: string | null = null;
-
-function* handleAnthropicSdkEvent(
-  event: Anthropic.Beta.Messages.BetaRawMessageStreamEvent,
-): Generator<ProviderStreamEvent> {
-  switch (event.type) {
-    case "message_start":
-      yield {
-        type: "message_start",
-        messageId: event.message.id,
-      };
-      break;
-
-    case "content_block_start":
-      if (event.content_block.type === "tool_use") {
-        currentBlockId = event.content_block.id;
+function createAnthropicEventHandler() {
+  let currentBlockId: string | null = null;
+  return function* handleAnthropicSdkEvent(
+    event: Anthropic.Beta.Messages.BetaRawMessageStreamEvent,
+  ): Generator<ProviderStreamEvent> {
+    switch (event.type) {
+      case "message_start":
         yield {
-          type: "tool_use_start",
-          id: event.content_block.id,
-          name: event.content_block.name,
+          type: "message_start",
+          messageId: event.message.id,
         };
-      } else {
-        currentBlockId = null;
-      }
-      break;
+        break;
 
-    case "content_block_delta":
-      if (event.delta.type === "text_delta") {
-        yield { type: "text_delta", text: event.delta.text };
-      } else if (event.delta.type === "thinking_delta") {
+      case "content_block_start":
+        if (event.content_block.type === "tool_use") {
+          currentBlockId = event.content_block.id;
+          yield {
+            type: "tool_use_start",
+            id: event.content_block.id,
+            name: event.content_block.name,
+          };
+        } else {
+          currentBlockId = null;
+        }
+        break;
+
+      case "content_block_delta":
+        if (event.delta.type === "text_delta") {
+          yield { type: "text_delta", text: event.delta.text };
+        } else if (event.delta.type === "thinking_delta") {
+          yield {
+            type: "thinking_delta",
+            thinking: event.delta.thinking,
+          };
+        } else if (event.delta.type === "input_json_delta") {
+          yield {
+            type: "tool_input_delta",
+            id: currentBlockId ?? "",
+            partialJson: event.delta.partial_json,
+          };
+        }
+        break;
+
+      case "content_block_stop":
+        if (currentBlockId) {
+          yield { type: "tool_use_end", id: currentBlockId };
+          currentBlockId = null;
+        }
+        break;
+
+      case "message_delta":
         yield {
-          type: "thinking_delta",
-          thinking: event.delta.thinking,
+          type: "message_delta",
+          stopReason: event.delta.stop_reason ?? null,
         };
-      } else if (event.delta.type === "input_json_delta") {
-        yield {
-          type: "tool_input_delta",
-          id: currentBlockId ?? "",
-          partialJson: event.delta.partial_json,
-        };
-      }
-      break;
+        break;
 
-    case "content_block_stop":
-      if (currentBlockId) {
-        yield { type: "tool_use_end", id: currentBlockId };
-        currentBlockId = null;
-      }
-      break;
-
-    case "message_delta":
-      yield {
-        type: "message_delta",
-        stopReason: event.delta.stop_reason ?? null,
-      };
-      break;
-
-    case "message_stop":
-      // Usage is handled in finalMessage
-      break;
-  }
+      case "message_stop":
+        // Usage is handled in finalMessage
+        break;
+    }
+  };
 }

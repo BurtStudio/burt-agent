@@ -69,7 +69,23 @@ it("continues within one context and records real usage once per provider turn",
   expect(messages.map(message => message.role)).toEqual(["assistant", "user", "assistant"]);
   expect(messages[1].content).toBe("Repair the inspected issue");
   expect(events.filter(event => event.type === "message_complete")).toHaveLength(2);
+  expect(events.filter(event => event.type === "usage_report")).toEqual([
+    { type: "usage_report", usage: { inputTokens: 3, outputTokens: 2 } },
+    { type: "usage_report", usage: { inputTokens: 3, outputTokens: 2 } },
+  ]);
   expect(events.filter(event => event.type === "turn_complete")).toHaveLength(1);
+});
+
+it("records missing usage on streamed interruption without inventing token counts", async () => {
+  const abort = new AbortController();
+  const options = params([[{ type: "message_start", messageId: "fixture" }, { type: "text_delta", text: "Partial" }]]);
+  const events: QueryEvent[] = [];
+  for await (const event of queryLoop({ ...options, abortSignal: abort.signal })) {
+    events.push(event);
+    if (event.type === "text_delta") abort.abort();
+  }
+  expect(events.filter(event => event.type === "usage_report")).toEqual([{ type: "usage_report", usage: undefined }]);
+  expect(events.some(event => event.type === "turn_complete")).toBe(false);
 });
 
 it("rejects a completion failure instead of yielding successful turn completion", async () => {
@@ -120,6 +136,22 @@ it("an agent-local stop prevents later tools in the same batch from writing", as
   expect(writeCall).not.toHaveBeenCalled(); expect(results[1].isError).toBe(true);
 });
 
+it("reports execution only after approval and settles each command before the next one", async () => {
+  const order: string[] = [];
+  const tool = buildTool({ name: "write", description: "fixture", inputSchema: z.object({}), prompt: () => "fixture",
+    async call() { order.push("call"); return { data: "ok" }; }, formatResult: String });
+  const context: ToolUseContext = { cwd: "/fixture", abortSignal: new AbortController().signal,
+    getTools: () => [tool], getMessages: () => [], sessionData: new Map() };
+  const calls = ["allowed", "denied"].map(id => ({ type: "tool_use" as const, name: "write", id, input: {} }));
+  await runTools(calls, [tool], context, {
+    permissionContext: createPermissionContext("normal", [{ tool: "write", behavior: "ask" }]),
+    async onPermissionAsk(_name, _input, _decision, id) { order.push("ask " + id); return id === "allowed"; },
+    onToolStart(id) { order.push("start " + id); },
+    onToolFinish(result) { order.push("finish " + result.toolUseId); },
+  });
+  expect(order).toEqual(["ask allowed", "start allowed", "call", "finish allowed", "ask denied", "finish denied"]);
+});
+
 it("records a tool cancelled during execution as cancelled after its cleanup completes", async () => {
   const abort = new AbortController();
   const tool = buildTool({ name: "write", description: "fixture", inputSchema: z.object({}), prompt: () => "", async call() { abort.abort(); return { data: "finished during stop" }; }, formatResult: String });
@@ -136,6 +168,28 @@ it("does not open a permission prompt after cancellation during permission check
   const context: ToolUseContext = { cwd: "/fixture", abortSignal: abort.signal, getMessages: () => [], getTools: () => [tool], sessionData: new Map() };
   expect(await runToolUse({ type: "tool_use", name: "write", id: "late-ask", input: {} }, [tool], context, { onPermissionAsk: ask })).toMatchObject({ isError: true, content: "Tool execution cancelled" });
   expect(ask).not.toHaveBeenCalled(); expect(execute).not.toHaveBeenCalled();
+});
+
+it("identifies each permission request when a reply invokes the same tool twice", async () => {
+  const execute = vi.fn();
+  const ask = vi.fn(async (_name, _input, _decision, id: string) => id === "approved");
+  const tool = buildTool({
+    name: "write", description: "fixture", inputSchema: z.object({ path: z.string() }), prompt: () => "",
+    isConcurrencySafe: () => true,
+    async checkPermissions() { return { behavior: "ask" }; },
+    async call(input) { execute(input.path); return { data: "written" }; },
+    formatResult: String,
+  });
+  const context: ToolUseContext = { cwd: "/fixture", abortSignal: new AbortController().signal,
+    getMessages: () => [], getTools: () => [tool], sessionData: new Map() };
+  const results = await runTools([
+    { type: "tool_use", name: "write", id: "denied", input: { path: "first" } },
+    { type: "tool_use", name: "write", id: "approved", input: { path: "second" } },
+  ], [tool], context, { onPermissionAsk: ask });
+
+  expect(ask.mock.calls.map(([, , , id]) => id)).toEqual(["denied", "approved"]);
+  expect(results.map(({ toolUseId, isError }) => [toolUseId, isError])).toEqual([["denied", true], ["approved", false]]);
+  expect(execute.mock.calls).toEqual([["second"]]);
 });
 
 it('pairs every tool call cancelled at message_complete and can continue that history',async()=>{

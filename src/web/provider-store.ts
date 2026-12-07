@@ -10,11 +10,12 @@
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type ProviderKind = "anthropic" | "openai";
 export type KeySource = "stored" | "env" | "file" | "none";
+export interface ModelSelection { providerId: string; model: string }
 
 export interface ProviderPreset {
   id: string;
@@ -94,7 +95,12 @@ export class SecretBox {
     if (!existsSync(path)) {
       if (fromEnv) throw new ProviderError("BURT_SECRET_KEY_FILE does not exist");
       mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-      writeFileSync(path, randomBytes(32).toString("base64") + "\n", { mode: 0o600, flag: "wx" });
+      const temporary = join(dataDir, `.secret-${randomBytes(12).toString("hex")}`);
+      try {
+        writeFileSync(temporary, randomBytes(32).toString("base64") + "\n", { mode: 0o600, flag: "wx" });
+        try { linkSync(temporary, path); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+      } finally { rmSync(temporary, { force: true }); }
     }
     const raw = readPrivateFile(path).trim();
     const key = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
@@ -150,6 +156,8 @@ export class ProviderStore {
   private constructor(db: Database, secrets: SecretBox, private readonly env: NodeJS.ProcessEnv) {
     this.db = db;
     this.secrets = secrets;
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA journal_mode = WAL");
     db.exec(
       "CREATE TABLE IF NOT EXISTS providers (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, " +
         "base_url TEXT NOT NULL, key_source TEXT NOT NULL, key_ref TEXT NOT NULL DEFAULT '', sealed_key TEXT, " +
@@ -164,8 +172,10 @@ export class ProviderStore {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     const file = join(dataDir, "settings.db");
     const db = new DatabaseSync(file);
-    chmodSync(file, 0o600);
-    return new ProviderStore(db, SecretBox.open(dataDir, env), env);
+    try {
+      chmodSync(file, 0o600);
+      return new ProviderStore(db, SecretBox.open(dataDir, env), env);
+    } catch (error) { db.close(); throw error; }
   }
 
   close(): void {
@@ -198,6 +208,96 @@ export class ProviderStore {
     else this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
   }
 
+  private selection(key: string): ModelSelection | null {
+    const raw = this.getSetting(key);
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw) as ModelSelection;
+      return typeof value?.providerId === "string" && typeof value.model === "string" && this.get(value.providerId)?.configured ? value : null;
+    } catch { return null; }
+  }
+
+  private legacyDefault(): ModelSelection | null {
+    const providerId = this.getSetting("default_provider");
+    const provider = providerId ? this.get(providerId) : null;
+    return provider?.configured ? { providerId: provider.id, model: provider.defaultModel } : null;
+  }
+
+  sharedDefault(): ModelSelection | null {
+    return this.selection("shared_model") ?? this.legacyDefault();
+  }
+
+  defaultModel(projectId?: string): ModelSelection | null {
+    return projectId ? this.selection(`project_model:${projectId}`) ?? this.sharedDefault() : this.legacyDefault();
+  }
+
+  setModel(selection: ModelSelection, projectId?: string, forAll = false): void {
+    const model = clean(selection.model, 200);
+    if (!model || !this.get(selection.providerId)?.configured) throw new ProviderError("Configure this provider before making it the default");
+    if (!projectId) {
+      this.save(selection.providerId, { defaultModel: model });
+      this.setSetting("default_provider", selection.providerId);
+      return;
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const current = this.sharedDefault();
+      const value = { providerId: selection.providerId, model };
+      if (forAll || !this.selection("shared_model")) {
+        this.setSetting("shared_model", JSON.stringify(forAll || !current ? value : current));
+      }
+      if (!forAll) this.setSetting(`project_model:${projectId}`, JSON.stringify(value));
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Carry forward a legacy project catalog once, without replacing any shared provider. */
+  importProject(local: ProviderStore, id: string, name: string): Record<string, string> {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const marker = `provider_import:${id}`;
+      const previous = this.getSetting(marker);
+      if (previous) {
+        const names = JSON.parse(previous) as Record<string, string>;
+        this.db.exec("COMMIT");
+        return names;
+      }
+      const names: Record<string, string> = Object.create(null);
+      for (const row of local.allRows()) {
+        if (!local.get(row.id)?.configured) continue;
+        let nextId = row.id;
+        if (this.row(nextId)) {
+          const stem = `imported-${id.replace(/-/g, "").slice(0, 10)}-${row.id.slice(0, 15)}`;
+          nextId = stem;
+          for (let suffix = 2; this.row(nextId); suffix++) nextId = `${stem}-${suffix}`;
+        }
+        const saved = local.row(row.id)!;
+        const sealed = saved.sealed ? this.secrets.seal(local.secrets.open(saved.sealed, saved.id), nextId) : null;
+        const label = nextId === row.id ? row.name : `${row.name} · ${name}`.slice(0, 60);
+        this.db.prepare(
+          "INSERT INTO providers (id, kind, name, base_url, key_source, key_ref, sealed_key, last4, models, default_model, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(nextId, row.kind, label, row.baseUrl, row.keySource, row.keyRef, sealed, row.last4, JSON.stringify(row.models), row.defaultModel, Date.now());
+        names[row.id] = nextId;
+      }
+      const selected = local.defaultModel();
+      if (selected && names[selected.providerId]) {
+        const value = JSON.stringify({ providerId: names[selected.providerId], model: selected.model });
+        this.setSetting(`project_model:${id}`, value);
+        if (!this.sharedDefault()) this.setSetting("shared_model", value);
+      }
+      this.setSetting(marker, JSON.stringify(names));
+      this.db.exec("COMMIT");
+      return names;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   /** Presets first (configured or not), then custom providers. */
   list(): ProviderView[] {
     const stored = new Map(this.allRows().map((r) => [r.id, r]));
@@ -217,14 +317,15 @@ export class ProviderStore {
   private view(preset: ProviderPreset, r: ProviderRecord | null): ProviderView {
     const isPreset = PRESETS.some((p) => p.id === preset.id);
     const keySource = r?.keySource ?? "none";
-    const configured = !!r && (keySource !== "none" || !preset.needsKey);
+    const needsKey = preset.needsKey && !(r?.id.startsWith("imported-") && keySource === "none");
+    const configured = !!r && (keySource !== "none" || !needsKey);
     let keyHint = "";
     if (keySource === "stored") keyHint = r?.last4 ? `••••${r.last4}` : "••••";
     else if (keySource === "env") keyHint = `$${r?.keyRef}`;
     else if (keySource === "file") keyHint = r?.keyRef ?? "";
     return {
       id: preset.id, kind: r?.kind ?? preset.kind, name: r?.name ?? preset.name, baseUrl: r?.baseUrl ?? preset.baseUrl,
-      preset: isPreset, needsKey: preset.needsKey, envName: preset.envName, configured, keySource,
+      preset: isPreset, needsKey, envName: preset.envName, configured, keySource,
       keyRef: keySource === "stored" ? "" : (r?.keyRef ?? ""), keyHint, models: r?.models ?? [], defaultModel: r?.defaultModel ?? "",
     };
   }
@@ -283,13 +384,12 @@ export class ProviderStore {
   /** The usable API key for a provider ("" when it needs none). Never sent to the browser. */
   resolveKey(id: string): string {
     const r = this.row(id);
-    const preset = PRESETS.find((p) => p.id === id);
     if (!r) throw new ProviderError("Provider is not configured");
     switch (r.keySource) {
       case "stored": return r.sealed ? this.secrets.open(r.sealed, id) : "";
       case "env": return this.env[r.keyRef] ?? "";
       case "file": return readPrivateFile(r.keyRef);
-      default: if (preset && !preset.needsKey) return ""; throw new ProviderError("Provider has no API key");
+      default: if (this.get(id)?.needsKey === false) return ""; throw new ProviderError("Provider has no API key");
     }
   }
 
@@ -297,6 +397,13 @@ export class ProviderStore {
   connection(id: string): { kind: ProviderKind; baseUrl: string; defaultModel: string; name: string; updatedAt: number } | null {
     const r = this.row(id);
     return r ? { kind: r.kind, baseUrl: r.baseUrl, defaultModel: r.defaultModel, name: r.name, updatedAt: r.updatedAt } : null;
+  }
+
+  keyForEndpoint(id: string, endpoint: string): string {
+    const connection = this.connection(id);
+    if (!connection || !this.get(id)?.configured) return "";
+    if (connection.baseUrl !== checkUrl(endpoint)) throw new ProviderError("The saved key belongs to a different endpoint.");
+    return this.resolveKey(id);
   }
 }
 

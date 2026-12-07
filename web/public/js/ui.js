@@ -1,10 +1,35 @@
 import { agentText } from "./agent-labels.js";
 import { foldA2AMessages } from "./a2a-messages.js";
 // Shared bits for platform pages: avatars, pills, time, run event rendering, small forms.
-import { h, icon, ICONS, sendJson } from "./api.js";
+import { h, icon, ICONS, sendJson, projectPath } from "./api.js";
 import { tr, lang, t, formatTokens, formatText, translateError } from "./i18n.js";
+import { providerMark } from "./providers.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+export function confirmRemoval(trigger, { title, body, label, remove }) {
+  const cancel = h("button", { type: "button", class: "btn" }, tr("取消", "Cancel"));
+  const confirm = h("button", { type: "submit", class: "btn primary" }, label);
+  const error = h("p", { class: "removal-error small", role: "alert", hidden: true });
+  const form = h("form", {}, h("h2", {}, title), h("p", { class: "muted" }, body), error,
+    h("div", { class: "removal-actions" }, cancel, confirm));
+  const dialog = h("dialog", { class: "removal-dialog", "aria-label": title }, form);
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => { if (confirm.disabled) event.preventDefault(); });
+  dialog.addEventListener("close", () => { dialog.remove(); if (trigger.isConnected) trigger.focus(); });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (confirm.disabled) return;
+    confirm.disabled = cancel.disabled = true;
+    error.hidden = true;
+    try { await remove(); dialog.close(); }
+    catch (cause) { error.textContent = cause.message; error.hidden = false; }
+    finally { confirm.disabled = cancel.disabled = false; }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  cancel.focus();
+}
 
 /** Arrow-key navigation for existing radio groups and tabs, including rerendered controls. */
 export function initChoiceKeyboard() {
@@ -38,8 +63,17 @@ export function burtMark(size) {
   return svg;
 }
 
+export function codexLogo(size) {
+  return h("span", { class: "av mono-av codex-logo",
+    style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px`, "aria-hidden": "true" }, "C");
+}
+
 export function agentAvatar(agent, size = 28) {
-  if (agent?.icon === "burt" || (!agent?.icon && agent?.id === "burt")) {
+  const brand = agent?.brand;
+  if (brand?.kind === "model") return providerMark({ id: brand.logo, name: brand.label }, size);
+  const badge = brand?.logo ?? agent?.icon;
+  if (badge === "codex") return codexLogo(size);
+  if (badge === "burt" || (!badge && agent?.id === "burt")) {
     return h("span", { class: "av burt-av", style: `width:${size}px;height:${size}px;padding:${Math.round(size * 0.14)}px`, "aria-hidden": "true" }, burtMark(size - 2 * Math.round(size * 0.14)));
   }
   const rgb = /^#[\da-f]{6}$/i.test(agent?.color || "") ? agent.color.slice(1).match(/../g).map(v => parseInt(v, 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) : null;
@@ -170,7 +204,7 @@ function previewArtifactUrl(ev, value) {
     const prefix = `/api/runs/${encodeURIComponent(ev.runId)}/preview/${encodeURIComponent(ev.data.id)}/`;
     if (url.origin !== location.origin || url.username || url.password || url.search || url.hash || !url.pathname.startsWith(prefix)) return "";
     const name = url.pathname.slice(prefix.length);
-    return /^[a-zA-Z0-9_-]+\.png$/.test(name) ? url.pathname : "";
+    return /^[a-zA-Z0-9_-]+\.png$/.test(name) ? projectPath(url.pathname) : "";
   } catch { return ""; }
 }
 

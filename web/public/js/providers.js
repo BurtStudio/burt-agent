@@ -1,6 +1,6 @@
 // Settings → Models & keys: provider list, key storage, test connection, default model.
 import { getJson, sendJson, h } from "./api.js";
-import { t, tr, translateError } from "./i18n.js";
+import { bindI18n, t, tr, translateError } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 // Shipped preset names that differ by language. A provider the user renamed keeps its own text.
@@ -14,22 +14,35 @@ export function providerMark(p, size = 34) {
   return h("span", { class: "prov-logo mono-mark", style: `width:${size}px;height:${size}px`, "aria-hidden": "true" }, (p.name || "?").slice(0, 1).toUpperCase());
 }
 
-let state = { providers: [], active: null, defaultProvider: null, selected: null, draft: null, status: null, busy: false };
+export const providerRevisionKey = "burt:providers-revision";
+let state = { providers: [], active: null, defaultProvider: null, shared: false, sharedDefault: null, selected: null, draft: null, status: null, busy: false };
 let onChange = () => {};
+let sharedOnly = false;
+
+function changed() {
+  onChange();
+  document.dispatchEvent(new Event("burt:providers-changed"));
+  if (state.shared) {
+    try { localStorage.setItem(providerRevisionKey, crypto.randomUUID()); } catch { /* The current project's settings are still live. */ }
+  }
+}
 
 function draftFor(p) {
   return { id: p.id, name: p.name, baseUrl: p.baseUrl, keySource: p.keySource === "none" ? (p.needsKey ? "stored" : "none") : p.keySource,
     keyRef: p.keyRef || (p.keySource === "env" ? "" : ""), envName: p.keySource === "env" ? p.keyRef : p.envName, filePath: p.keySource === "file" ? p.keyRef : "",
-    apiKey: "", models: [...p.models], model: p.defaultModel, custom: !p.preset, isNew: false };
+    apiKey: "", models: [...p.models], model: state.shared && state.active?.providerId === p.id ? state.active.model : p.defaultModel, custom: !p.preset, isNew: false };
 }
 
 async function load(selectId) {
   try {
     const data = await getJson("/api/providers");
     state.providers = data.providers;
-    state.active = data.active;
-    state.defaultProvider = data.defaultProvider;
-    const keep = selectId ?? state.selected ?? data.defaultProvider ?? data.providers[0]?.id;
+    state.shared = data.shared === true;
+    state.sharedDefault = data.sharedDefault;
+    const sharedProvider = sharedOnly && data.providers.find(provider => provider.id === data.sharedDefault?.providerId);
+    state.active = sharedOnly ? (sharedProvider ? { ...data.sharedDefault, providerName: sharedProvider.name } : null) : data.active;
+    state.defaultProvider = sharedOnly ? sharedProvider?.id ?? null : data.defaultProvider;
+    const keep = selectId ?? state.selected ?? state.defaultProvider ?? data.providers[0]?.id;
     select(keep, true);
   } catch (e) {
     $("prov-detail").replaceChildren(h("div", { class: "card msg-error" }, t("common.error", { msg: e.message })));
@@ -48,18 +61,29 @@ function select(id, keepStatus) {
 
 function renderActive() {
   const a = state.active;
-  $("prov-active").replaceChildren(a
+  const host = $("prov-active");
+  host.replaceChildren(a
     ? h("div", { class: "active-model" }, providerMark({ id: a.providerId, name: a.providerName }, 28),
         h("div", { class: "col" }, h("b", {}, providerName(a)), h("span", { class: "mono small" }, a.model),
-          h("span", { class: "muted small" }, a.source === "env" ? t("models.fromEnv") : t("models.fromUi"))))
-    : h("span", {}, t("models.noneActive")));
+          sharedOnly ? null : h("span", { class: "muted small" }, a.source === "env" ? t("models.fromEnv") : t("models.fromUi"))))
+    : h("span", {}, sharedOnly ? tr("尚未设置公共默认模型", "No shared default model set") : t("models.noneActive")));
+  if (state.shared && !sharedOnly) host.append(h("p", { class: "muted small" }, tr("服务商和密钥供所有项目使用。每个项目可以选择自己的模型。", "Providers and keys are shared. Each project can choose its own model.")));
+}
+
+function renderPicker() {
+  const picker = $("prov-picker");
+  picker.replaceChildren(...state.providers.map(p => h("option", { value: p.id }, providerName(p))));
+  if (state.draft?.isNew) picker.append(h("option", { value: state.selected }, t("models.customTitle")));
+  picker.value = state.selected ?? "";
 }
 
 function render() {
+  renderPicker();
   $("prov-items").replaceChildren(...state.providers.map((p) => h("button", {
     type: "button", class: "prov-item", "aria-pressed": String(p.id === state.selected), onclick: () => select(p.id),
   }, providerMark(p), h("span", { class: "col" }, h("b", {}, providerName(p)), h("span", { class: "muted small mono" }, p.configured ? (p.keyHint || t("models.noKeyNeeded")) : t("models.notConfigured"))),
-    p.id === state.defaultProvider ? h("span", { class: "pill" }, t("models.default")) : h("span", { class: `dot ${p.configured ? "on" : ""}`, "aria-hidden": "true" }))));
+    p.id === state.defaultProvider ? h("span", { class: "pill" }, sharedOnly ? tr("公共默认", "Shared default")
+      : state.shared ? tr("本项目", "This project") : t("models.default")) : h("span", { class: `dot ${p.configured ? "on" : ""}`, "aria-hidden": "true" }))));
   renderDetail();
 }
 
@@ -96,7 +120,8 @@ function renderDetail() {
   $("prov-detail").replaceChildren(
     h("div", { class: "detail-head" }, providerMark(p, 44),
       h("div", { class: "col" }, h("h2", {}, d.custom ? (d.name || t("models.customTitle")) : providerName(p)), h("span", { class: "muted small mono" }, d.baseUrl)),
-      h("div", { class: "spacer" }), isDefault ? h("span", { class: "pill strong" }, t("models.isDefault")) : null),
+      h("div", { class: "spacer" }), state.sharedDefault?.providerId === d.id ? h("span", { class: "pill" }, tr("公共默认", "Shared default")) : null,
+      isDefault && !sharedOnly ? h("span", { class: "pill strong" }, state.shared ? tr("本项目", "This project") : t("models.isDefault")) : null),
     h("div", { class: "card" },
       d.custom ? field(t("models.name"), h("input", { class: "input", value: d.name || "", oninput: bind("name") })) : null,
       needsKey ? h("div", { class: "field" }, h("span", { class: "field-label" }, t("models.keySource")), sourceBox) : h("p", { class: "muted" }, t("models.localNoKey")),
@@ -110,15 +135,20 @@ function renderDetail() {
       p.configured ? h("button", { type: "button", class: "btn danger", disabled: state.busy, onclick: remove }, t("models.remove")) : null,
       h("button", { type: "button", class: "btn", disabled: state.busy, onclick: () => test(false) }, t("models.test")),
       h("button", { type: "button", class: "btn", disabled: state.busy, onclick: save }, t("models.save")),
-      h("button", { type: "button", class: "btn primary", disabled: state.busy, onclick: makeDefault }, isDefault ? t("models.updateDefault") : t("models.setDefault"))),
+      state.shared && !sharedOnly ? h("button", { type: "button", class: "btn", disabled: state.busy || !p.configured, onclick: () => void makeDefault("shared") }, tr("设为公共默认", "Set shared default")) : null,
+      sharedOnly ? h("button", { type: "button", class: "btn primary", disabled: state.busy || !state.shared, onclick: () => void makeDefault("shared") },
+        p.configured ? tr("设为公共默认", "Set shared default") : tr("保存并设为公共默认", "Save and set shared default"))
+        : h("button", { type: "button", class: "btn primary", disabled: state.busy || (state.shared && !p.configured), onclick: () => void makeDefault() },
+          state.shared ? tr("在本项目使用", "Use in this project") : isDefault ? t("models.updateDefault") : t("models.setDefault"))),
   );
 }
 
 function payload() {
   const d = state.draft;
-  const body = { baseUrl: d.baseUrl, models: d.models, defaultModel: d.model || "" };
+  const body = { baseUrl: d.baseUrl, models: d.models };
   if (d.custom) body.name = d.name;
   const p = state.providers.find((x) => x.id === d.id);
+  if (!state.shared || !p?.configured) body.defaultModel = d.model || "";
   if (p && p.needsKey === false) { body.keySource = "none"; return body; }
   body.keySource = d.keySource;
   if (d.keySource === "stored" && d.apiKey.trim()) body.apiKey = d.apiKey.trim();
@@ -155,32 +185,35 @@ async function save() {
       await sendJson(`/api/providers/${state.draft.id}`, payload(), "PUT");
       state.status = { ok: true, text: t("models.saved") };
       await load(state.draft.id);
-      onChange();
+      changed();
     } catch (e) { state.status = { ok: false, text: e.message }; }
   });
 }
 
-async function makeDefault() {
+async function makeDefault(scope) {
   await busy(async () => {
     try {
-      await sendJson(`/api/providers/${state.draft.id}`, payload(), "PUT");
-      if (!state.draft.model) throw new Error(t("models.pickModel"));
-      await sendJson(`/api/providers/${state.draft.id}/default`, { model: state.draft.model });
-      state.status = { ok: true, text: t("models.defaultSet", { model: state.draft.model }) };
-      await load(state.draft.id);
-      onChange();
+      const { id, model } = state.draft;
+      if (!model) throw new Error(t("models.pickModel"));
+      const provider = state.providers.find(p => p.id === id);
+      if (!state.shared || (sharedOnly && !provider?.configured)) await sendJson(`/api/providers/${id}`, payload(), "PUT");
+      await sendJson(`/api/providers/${id}/default`, { model, scope });
+      state.status = { ok: true, text: t("models.defaultSet", { model }) };
+      await load(id);
+      changed();
     } catch (e) { state.status = { ok: false, text: e.message }; }
   });
 }
 
 async function remove() {
-  if (!window.confirm(t("models.removeConfirm", { name: state.draft.name }))) return;
+  const confirmation = t("models.removeConfirm", { name: state.draft.name });
+  if (!window.confirm(state.shared ? confirmation + "\n" + tr("这会影响使用此服务商的所有项目。", "This affects every project using this provider.") : confirmation)) return;
   await busy(async () => {
     try {
-      await fetch(`/api/providers/${state.draft.id}`, { method: "DELETE" });
+      await sendJson(`/api/providers/${state.draft.id}`, {}, "DELETE");
       state.status = { ok: true, text: t("models.removed") };
       await load(state.draft.id);
-      onChange();
+      changed();
     } catch (e) { state.status = { ok: false, text: e.message }; }
   });
 }
@@ -191,7 +224,7 @@ function addCustom() {
   state.selected = `custom-${n}`;
   state.draft = { id: `custom-${n}`, name: "", baseUrl: "https://", keySource: "stored", apiKey: "", envName: "", filePath: "", models: [], model: "", custom: true, isNew: true };
   state.status = null;
-  renderDetail();
+  render();
 }
 
 /** Prefer a capable general model when the user has not picked one. */
@@ -216,9 +249,26 @@ export function pickModel(models) {
   return models.find((x) => /llama/.test(x)) ?? models[0] ?? null;
 }
 
-export function initProviders(changed) {
+export function initProviders(changed, options = {}) {
   onChange = changed || (() => {});
+  sharedOnly = options.sharedOnly === true;
+  $("models-layout").append(
+    h("div", { class: "settings-model-context" },
+      bindI18n(h("strong"), sharedOnly ? "models.sharedDefaultLabel" : "models.inUse"),
+      h("div", { id: "prov-active", class: "muted" }, "—")),
+    h("aside", { class: "prov-list", "data-i18n-aria": "models.providers", "aria-label": t("models.providers") },
+      h("label", { class: "provider-picker" }, bindI18n(h("span", { class: "settings-label" }), "models.providers"),
+        h("select", { class: "input", id: "prov-picker" })),
+      bindI18n(h("div", { class: "settings-label prov-list-label" }), "models.providers"),
+      h("div", { id: "prov-items", class: "prov-items" }),
+      bindI18n(h("button", { type: "button", class: "btn", id: "prov-add" }), "models.addCustom")),
+    h("section", { class: "prov-detail", id: "prov-detail", "aria-live": "polite" }),
+    h("details", { class: "settings-info settings-key-info" },
+      bindI18n(h("summary"), "models.securityTitle"),
+      bindI18n(h("p", { class: "muted small" }), "models.securityBody")),
+  );
   $("prov-add").addEventListener("click", addCustom);
+  $("prov-picker").addEventListener("change", event => select(event.currentTarget.value));
   document.addEventListener("burt:lang", () => { if (state.draft) render(); renderActive(); });
 }
 

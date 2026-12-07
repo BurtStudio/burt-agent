@@ -2,7 +2,8 @@
  * Workspace file API helpers — all paths confined under cwd.
  */
 
-import { mkdir, readdir, readFile, writeFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -28,6 +29,31 @@ export function safeWorkspacePath(cwd: string, rel: string): string | null {
   return abs;
 }
 
+/** Resolve an existing path, or an existing ancestor of a new file, inside the workspace. */
+async function safeWorkspacePathReal(cwd: string, rel: string, allowMissing = false): Promise<string | null> {
+  const lexical = safeWorkspacePath(cwd, rel);
+  if (!lexical) return null;
+  const cwdAbsolute = resolve(cwd);
+  const cwdReal = await realpath(cwdAbsolute);
+  const prefix = cwdReal.endsWith(sep) ? cwdReal : cwdReal + sep;
+  const missing: string[] = [];
+  let candidate = lexical;
+  for (;;) {
+    try {
+      await lstat(candidate);
+    } catch (error) {
+      if (!allowMissing || (error as NodeJS.ErrnoException).code !== "ENOENT" || candidate === cwdAbsolute) throw error;
+      missing.unshift(basename(candidate));
+      candidate = dirname(candidate);
+      continue;
+    }
+    // A dangling link exists according to lstat but fails realpath. Propagate
+    // that error instead of treating it as a file the editor can create.
+    const real = await realpath(candidate);
+    return real === cwdReal || real.startsWith(prefix) ? join(real, ...missing) : null;
+  }
+}
+
 function cwdResolved(cwd: string): string {
   return resolve(cwd);
 }
@@ -49,7 +75,7 @@ export async function listDir(
   cwd: string,
   relPath: string,
 ): Promise<DirEntry[]> {
-  const abs = safeWorkspacePath(cwd, relPath);
+  const abs = await safeWorkspacePathReal(cwd, relPath);
   if (!abs) throw new Error("Invalid path");
   const st = await stat(abs);
   if (!st.isDirectory()) throw new Error("Not a directory");
@@ -81,7 +107,7 @@ export async function readWorkspaceFile(
   cwd: string,
   relPath: string,
 ): Promise<{ content: string; path: string }> {
-  const abs = safeWorkspacePath(cwd, relPath);
+  const abs = await safeWorkspacePathReal(cwd, relPath);
   if (!abs) throw new Error("Invalid path");
   const st = await stat(abs);
   if (!st.isFile()) throw new Error("Not a file");
@@ -96,7 +122,7 @@ export async function readWorkspaceFile(
     }
   }
   const content = buf.toString("utf-8");
-  const rel = relative(cwdResolved(cwd), abs).replace(/\\/g, "/");
+  const rel = relative(cwdResolved(cwd), resolve(join(cwd, relPath))).replace(/\\/g, "/");
   return { content, path: rel };
 }
 
@@ -105,10 +131,16 @@ export async function writeWorkspaceFile(
   relPath: string,
   content: string,
 ): Promise<void> {
-  const abs = safeWorkspacePath(cwd, relPath);
+  const abs = await safeWorkspacePathReal(cwd, relPath, true);
   if (!abs) throw new Error("Invalid path");
-  const st = await stat(abs).catch(() => null);
-  if (st && !st.isFile()) throw new Error("Not a file");
   await mkdir(dirname(abs), { recursive: true });
-  await writeFile(abs, content, "utf-8");
+  if (await safeWorkspacePathReal(cwd, relPath, true) !== abs) throw new Error("The file path changed while saving");
+  const file = await open(abs, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error("Not a file");
+    await file.truncate(0);
+    await file.writeFile(content, "utf-8");
+  } finally {
+    await file.close();
+  }
 }

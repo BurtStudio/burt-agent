@@ -69,8 +69,53 @@ describe("ProviderStore", () => {
     expect(() => store.save("openai", { keySource: "env", keyRef: "lower-case" })).toThrow(/Environment variable/);
     expect(() => store.save("openai", { keySource: "file", keyRef: "relative.txt" })).toThrow(/absolute/);
     expect(() => checkUrl("ftp://x")).toThrow(/http or https/);
-    expect(() => checkUrl("https://user:pw@x.invalid")).toThrow(/credentials/);
+    expect(() => checkUrl("https://fixture:fixture@example.invalid")).toThrow(/credentials/);
     store.close();
+  });
+
+  it("shares the catalog and inherited default while each project can choose its own model", async () => {
+    const a = await ProviderStore.open(dir, {});
+    const b = await ProviderStore.open(dir, {});
+    try {
+      a.save("dashscope", { apiKey: "fixture-qwen-key", defaultModel: "qwen-plus" });
+      a.setSetting("default_provider", "dashscope");
+      expect(b.defaultModel("notes")).toEqual({ providerId: "dashscope", model: "qwen-plus" });
+      expect(b.resolveKey("dashscope")).toBe("fixture-qwen-key");
+      b.setModel({ providerId: "dashscope", model: "qwen-coder" }, "notes");
+      expect(a.defaultModel("notes")?.model).toBe("qwen-coder");
+      expect(a.defaultModel("current")?.model).toBe("qwen-plus");
+      a.setModel({ providerId: "dashscope", model: "qwen-max" }, "current", true);
+      expect(b.defaultModel("new")?.model).toBe("qwen-max");
+      expect(b.defaultModel("notes")?.model).toBe("qwen-coder");
+    } finally { a.close(); b.close(); }
+  });
+
+  it("preserves legacy project choices and distinct credentials when importing a conflicting provider", async () => {
+    const catalog = await ProviderStore.open(join(dir, "catalog"), {});
+    const legacy = await ProviderStore.open(join(dir, "legacy"), {});
+    try {
+      catalog.save("dashscope", { apiKey: "fixture-catalog-key", defaultModel: "qwen-plus" });
+      catalog.setSetting("default_provider", "dashscope");
+      legacy.save("dashscope", { apiKey: "fixture-legacy-key", defaultModel: "qwen-coder" });
+      legacy.setSetting("default_provider", "dashscope");
+      const ids = catalog.importProject(legacy, "8c4d931f-5fee-467f-8d1b-b2ae982de8ae", "Hermes");
+      expect(ids.dashscope).not.toBe("dashscope");
+      expect(catalog.resolveKey(ids.dashscope)).toBe("fixture-legacy-key");
+      expect(catalog.resolveKey("dashscope")).toBe("fixture-catalog-key");
+      expect(catalog.defaultModel("8c4d931f-5fee-467f-8d1b-b2ae982de8ae")).toEqual({ providerId: ids.dashscope, model: "qwen-coder" });
+      expect(catalog.importProject(legacy, "8c4d931f-5fee-467f-8d1b-b2ae982de8ae", "Hermes")).toEqual(ids);
+      expect(catalog.defaultModel("current")?.model).toBe("qwen-plus");
+      expect(legacy.resolveKey("dashscope")).toBe("fixture-legacy-key");
+    } finally { catalog.close(); legacy.close(); }
+  });
+
+  it("reuses a shared credential only for the provider's saved endpoint", async () => {
+    const store = await ProviderStore.open(dir, {});
+    try {
+      store.save("custom-1", { name: "Fixture", baseUrl: "http://127.0.0.1:19001/v1", apiKey: "fixture-api-key" });
+      expect(store.keyForEndpoint("custom-1", "http://127.0.0.1:19001/v1/")).toBe("fixture-api-key");
+      expect(() => store.keyForEndpoint("custom-1", "http://127.0.0.1:19002/v1")).toThrow("different endpoint");
+    } finally { store.close(); }
   });
 });
 

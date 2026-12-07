@@ -2,7 +2,6 @@
  * Tool result display components.
  */
 
-import React from "react";
 import { Text, Box } from "ink";
 
 // ---------------------------------------------------------------------------

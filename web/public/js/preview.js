@@ -150,6 +150,10 @@ function stage() {
   return scaleBox;
 }
 
+function pageHeading() {
+  return h("header", { class: "page-head wrap" }, h("div", { class: "col" }, h("h1", {}, tr("UI 预览", "UI preview")), h("span", { class: "muted" }, tr("在不同尺寸下看真实页面，和仓库里的设计稿并排或叠加对比；在页面上点一下留批注，一键交给智能体改。", "See the live app at device sizes, compare it with a design image side by side or overlaid, pin notes and hand them to an agent."))));
+}
+
 function render() {
   const url = h("input", { class: "input mono", value: cfg.url, placeholder: "http://localhost:5173", "aria-label": tr("应用地址", "App URL") });
   url.addEventListener("change", () => saveCfg({ url: url.value.trim() }));
@@ -160,7 +164,7 @@ function render() {
     if (p && p.trim()) { design = p.trim(); if (!htmlDesign()) comparison = "pixels"; saveCfg({ designs: [...new Set([...cfg.designs, design])] }); }
   };
   fill(root(),
-    h("header", { class: "page-head wrap" }, h("div", { class: "col" }, h("h1", {}, tr("UI 预览", "UI preview")), h("span", { class: "muted" }, tr("在不同尺寸下看真实页面，和仓库里的设计稿并排或叠加对比；在页面上点一下留批注，一键交给智能体改。", "See the live app at device sizes, compare it with a design image side by side or overlaid, pin notes and hand them to an agent.")))),
+    pageHeading(),
     h("div", { class: "pv-bar" }, url,
       h("div", { class: "seg" }, ...DEVICES.map(([k, zh, en, w, hh]) => h("button", { type: "button", class: "seg-btn", "aria-pressed": String(device === k), title: `${w}×${hh}`, onclick: () => { device = k; render(); } }, tr(zh, en)))),
       designSel, h("button", { type: "button", class: "btn", onclick: addDesign }, tr("添加设计稿", "Add design")),
@@ -263,5 +267,7 @@ function consolePane() {
       : [h("div", { class: "status ok" }, tr("控制台干净：没有错误、警告和失败请求。", "Clean console: no errors, warnings or failed requests."))])];
 }
 
-registerView("preview", { show() { load().catch((e) => { status = { ok: false, text: e.message }; render(); }); } });
+registerView("preview", { show() {
+  if (!root().firstElementChild) fill(root(), pageHeading(), h("p", { class: "muted", role: "status" }, tr("加载中…", "Loading…")));
+  load().catch((e) => { status = { ok: false, text: e.message }; render(); }); } });
 document.addEventListener("burt:lang", () => { if (!root().hidden) render(); });

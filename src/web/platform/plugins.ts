@@ -262,7 +262,7 @@ const isHooked = (x: unknown): x is Hooked => !!x && typeof x === "object" && (x
  * stops the call (fail closed); post hooks only add notes, and their failures are reported
  * to the agent without hiding the tool's own result.
  */
-export function withHooks(tools: Tool[], hooks: LiveHook[], workspace: string): Tool[] {
+export function withHooks(tools: Tool[], hooks: LiveHook[]): Tool[] {
   if (!hooks.length) return tools;
   return tools.map((t) => {
     const pre = hooks.filter((x) => x.event === "preToolUse" && matchesTool(x.tools, t.name));

@@ -2,10 +2,8 @@
  * Messages list — renders the conversation history.
  */
 
-import React from "react";
 import { Box, Text } from "ink";
 import type { Message, ThinkingBlock } from "../../core/types.js";
-import { MessageRow } from "./message-row.js";
 import { StreamingMarkdown } from "./markdown.js";
 import { Spinner } from "./spinner.js";
 import type { SpinnerMode } from "./spinner.js";

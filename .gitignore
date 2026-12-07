@@ -11,3 +11,7 @@ dist/
 # Desktop build outputs
 desktop/build/
 desktop/release/
+
+# Xcode per-user settings
+xcuserdata/
+*.xcuserstate

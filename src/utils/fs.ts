@@ -8,7 +8,6 @@ import {
   writeFile,
   stat,
   mkdir,
-  readdir,
 } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname } from "node:path";

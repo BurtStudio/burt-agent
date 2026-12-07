@@ -97,6 +97,7 @@ export function dockerVersion(): string | null {
 }
 
 interface CmdOut { stdout: string; stderr: string; exitCode: number }
+const commandResult = (data: CmdOut) => ({ data, isError: data.exitCode !== 0 });
 const CLEANUP_ERROR = "Container cleanup could not be verified. Stop this run and check Docker.";
 
 /** Only status and absence diagnostics are used; raw daemon errors never reach the model. */
@@ -191,20 +192,21 @@ export function guardTools(tools: Tool[], p: SandboxPolicy, opts: GuardOptions =
           `\nEach command is stopped after ${p.commandSeconds} seconds.`,
         isReadOnly: () => false,
         async call(input: { command: string; timeout?: number }, ctx: ToolUseContext) {
-          if (ctx.abortSignal.aborted) return { data: { stdout: "", stderr: "Command cancelled before execution", exitCode: 1 } };
+          if (ctx.abortSignal.aborted) return commandResult({ stdout: "", stderr: "Command cancelled before execution", exitCode: 1 });
           if (opts.checkpoint && p.checkpoints.beforeCommand) await opts.checkpoint(`before: ${input.command.slice(0, 80)}`);
+          if (ctx.abortSignal.aborted) return commandResult({ stdout: "", stderr: "Command cancelled before execution", exitCode: 1 });
           const limit = Math.min(input.timeout ?? p.commandSeconds * 1000, p.commandSeconds * 1000);
           if (p.mode === "container") {
-            if (!dockerVersion()) return { data: { stdout: "", stderr: "The sandbox is set to run commands in a container, but Docker is not available on this machine.", exitCode: 1 } };
+            if (!dockerVersion()) return commandResult({ stdout: "", stderr: "The sandbox is set to run commands in a container, but Docker is not available on this machine.", exitCode: 1 });
             const name = `burt-command-${randomUUID()}`, env = scrubbedEnv();
             const cleanup = () => removeCommandContainer(name, ctx.cwd, env);
             try {
-              return { data: await run("docker", dockerArgs(input.command, ctx.cwd, p, name), ctx.cwd, env, limit, ctx.abortSignal, cleanup) };
+              return commandResult(await run("docker", dockerArgs(input.command, ctx.cwd, p, name), ctx.cwd, env, limit, ctx.abortSignal, cleanup));
             } finally {
               await cleanup();
             }
           }
-          return { data: await executeCommand(input.command, ctx.cwd, limit, ctx.abortSignal, scrubbedEnv()) };
+          return commandResult(await executeCommand(input.command, ctx.cwd, limit, ctx.abortSignal, scrubbedEnv()));
         },
         formatResult: t.formatResult as never,
       });

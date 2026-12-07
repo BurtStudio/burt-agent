@@ -113,6 +113,26 @@ it("routes the sidebar through the platform whitelist and returns broker-backed 
   expect((await get("/api/workspace/sidebar?limit=0", broker)).status).toBe(400);
 });
 
+it("uses one daily usage ledger for the sidebar, context and pricing across midnight", async () => {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const time = vi.spyOn(Date, "now").mockReturnValue(midnight.getTime() - 1000);
+  try {
+    store.setPrices({ fixture: { input: 10, output: 20, cacheRead: 2 } });
+    const oldRun = store.createRun("chat", "fixture", "old-session");
+    store.appendEvent(oldRun.id, "burt", "usage", "", { model: "fixture", input: 100, output: 40 });
+    time.mockReturnValue(midnight.getTime() + 1000);
+    store.appendEvent(oldRun.id, "burt", "usage", "", { model: "fixture", input: 20, output: 10, cacheRead: 30 });
+    store.appendEvent(oldRun.id, "burt", "usage", "", { model: "unpriced", input: 5, output: 0 });
+    store.appendEvent(oldRun.id, "burt", "usage_unavailable", "", { model: "fixture", usageUnknown: true });
+    const sidebar = (await get("/api/workspace/sidebar")).body.spend;
+    expect(sidebar).toMatchObject({ inputTokens: 55, outputTokens: 10, reportedCalls: 2, runCount: 1, costKnown: false, usageKnown: false });
+    expect(sidebar.spentToday).toBeCloseTo(.00046);
+    for (const path of ["/api/context", "/api/pricing"]) {
+      expect((await get(path, undefined, { lastContext: () => null })).body).toMatchObject({ spentToday: sidebar.spentToday, costKnown: false });
+    }
+  } finally { time.mockRestore(); }
+});
+
 it("keeps default run event responses compatible and exposes live plus after pagination metadata", async () => {
   const run = store.createRun("chat", "chat", "session");
   store.appendEvent(run.id, "burt", "message", "first"); store.appendEvent(run.id, "burt", "message", "second");

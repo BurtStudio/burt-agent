@@ -9,7 +9,7 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "test": "node --check main.mjs && node --check scripts/stage-server.mjs && node --check scripts/after-pack.cjs",
+    "test": "node --check main.mjs && node --check about-window.mjs && node --check about.js && node --check scripts/stage-server.mjs && node --check scripts/after-pack.cjs && node --test test/*.test.mjs",
     "stage": "node scripts/stage-server.mjs",
     "start": "electron .",
     "dist": "node scripts/stage-server.mjs && electron-builder --mac --arm64"
@@ -27,6 +27,14 @@
     },
     "files": [
       "main.mjs",
+      "about-window.mjs",
+      "about.html",
+      "about.css",
+      "about.js",
+      "window-bounds.mjs",
+      "obsidian-memory.mjs",
+      "mobile-access.mjs",
+      "spend-receipt-preload.cjs",
       "package.json"
     ],
     "extraResources": [

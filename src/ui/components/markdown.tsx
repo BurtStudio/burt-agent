@@ -6,7 +6,6 @@
  * tables, images, and more complex formatting.
  */
 
-import React from "react";
 import { Text, Box } from "ink";
 import chalk from "chalk";
 

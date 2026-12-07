@@ -5,7 +5,7 @@
  */
 
 import OpenAI from "openai";
-import { openAIUsage } from "../core/usage.js";
+import { isTokenCount, openAIUsage } from "../core/usage.js";
 import type {
   Provider,
   MessageCreateParams,
@@ -210,9 +210,13 @@ export function createOpenAIProvider(
 
         yield { type: "message_start", messageId: "" };
 
+        const handleChunk = createOpenAIChunkHandler();
+        let usage;
         for await (const chunk of stream) {
-          yield* handleOpenAIChunk(chunk);
+          if (chunk.usage && isTokenCount(chunk.usage.prompt_tokens) && isTokenCount(chunk.usage.completion_tokens)) usage = chunk.usage;
+          yield* handleChunk(chunk);
         }
+        if (usage) yield { type: "message_complete", cost: openAIUsage(usage) };
       } catch (error) {
         yield {
           type: "error",
@@ -245,70 +249,55 @@ export function createOpenAIProvider(
 /**
  * Handle OpenAI SDK stream chunks.
  * Tracks tool call indices so argument deltas are correlated to the correct id.
+ * Returns a per-invocation handler to avoid cross-request state leaks.
  */
-const openAIToolCallIds = new Map<number, string>();
+function createOpenAIChunkHandler() {
+  const toolCallIds = new Map<number, string>();
+  return function* handleOpenAIChunk(
+    chunk: OpenAI.Chat.Completions.ChatCompletionChunk,
+  ): Generator<ProviderStreamEvent> {
+    const choice = chunk.choices?.[0];
+    if (!choice) return;
+    const delta = choice.delta ?? {};
 
-function* handleOpenAIChunk(
-  chunk: OpenAI.Chat.Completions.ChatCompletionChunk,
-): Generator<ProviderStreamEvent> {
-  const choices = chunk.choices;
-  if (!choices?.length) {
-    const usage = chunk.usage;
-    if (usage) {
-      // Finalize any open tool calls before message_complete
-      for (const id of openAIToolCallIds.values()) {
+    const finishReason = choice.finish_reason ?? null;
+
+    if (typeof delta.content === "string" && delta.content) {
+      yield { type: "text_delta", text: delta.content };
+    }
+
+    const toolCalls = delta.tool_calls;
+    if (toolCalls) {
+      for (const tc of toolCalls) {
+        const index = tc.index ?? 0;
+        const fn = tc.function;
+
+        if (tc.id && fn?.name) {
+          toolCallIds.set(index, tc.id);
+          yield {
+            type: "tool_use_start",
+            id: tc.id,
+            name: fn.name,
+          };
+        }
+
+        if (fn?.arguments) {
+          const id = tc.id ?? toolCallIds.get(index) ?? "";
+          yield {
+            type: "tool_input_delta",
+            id,
+            partialJson: fn.arguments,
+          };
+        }
+      }
+    }
+
+    if (finishReason) {
+      for (const id of toolCallIds.values()) {
         yield { type: "tool_use_end", id };
       }
-      openAIToolCallIds.clear();
-      yield {
-        type: "message_complete",
-        cost: openAIUsage(usage),
-      };
+      toolCallIds.clear();
+      yield { type: "message_delta", stopReason: finishReason };
     }
-    return;
-  }
-
-  const choice = choices[0];
-  const delta = choice.delta;
-  if (!delta) return;
-
-  const finishReason = choice.finish_reason ?? null;
-
-  if (typeof delta.content === "string" && delta.content) {
-    yield { type: "text_delta", text: delta.content };
-  }
-
-  const toolCalls = delta.tool_calls;
-  if (toolCalls) {
-    for (const tc of toolCalls) {
-      const index = tc.index ?? 0;
-      const fn = tc.function;
-
-      if (tc.id && fn?.name) {
-        openAIToolCallIds.set(index, tc.id);
-        yield {
-          type: "tool_use_start",
-          id: tc.id,
-          name: fn.name,
-        };
-      }
-
-      if (fn?.arguments) {
-        const id = tc.id ?? openAIToolCallIds.get(index) ?? "";
-        yield {
-          type: "tool_input_delta",
-          id,
-          partialJson: fn.arguments,
-        };
-      }
-    }
-  }
-
-  if (finishReason) {
-    for (const id of openAIToolCallIds.values()) {
-      yield { type: "tool_use_end", id };
-    }
-    openAIToolCallIds.clear();
-    yield { type: "message_delta", stopReason: finishReason };
-  }
+  };
 }

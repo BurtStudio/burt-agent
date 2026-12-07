@@ -7,6 +7,7 @@ import { z } from "zod";
 export const PermissionRuleSchema = z.object({
   tool: z.string(),
   behavior: z.enum(["allow", "deny", "ask"]),
+  inputPattern: z.string().optional(),
   reason: z.string().optional(),
 });
 

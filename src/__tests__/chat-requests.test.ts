@@ -35,3 +35,25 @@ it("expires an unused cancellation instead of retaining it indefinitely", () => 
   chats.cancel("a", "early"); now = 60_001;
   expect(chats.start("a", "early")!.controller.signal.aborted).toBe(false);
 });
+
+it("waits for a target and acquires it without interrupting its original reply", async () => {
+  const chats = new ChatRequests();
+  const original = chats.start("target", "original")!;
+  const relay = chats.acquireTarget("source", "target", "relay", new AbortController().signal);
+  expect(original.controller.signal.aborted).toBe(false);
+  expect(chats.start("target", "other")).toBeNull();
+  chats.finish("target", original);
+  expect((await relay)?.id).toBe("relay");
+});
+
+it("breaks cross-chat cycles and removes an aborted waiter", async () => {
+  const chats = new ChatRequests();
+  chats.start("a", "a-live");
+  chats.start("b", "b-live");
+  const stop = new AbortController();
+  const waiting = chats.acquireTarget("a", "b", "a-to-b", stop.signal);
+  expect(await chats.acquireTarget("b", "a", "b-to-a", new AbortController().signal)).toBeNull();
+  stop.abort();
+  await expect(waiting).rejects.toHaveProperty("name", "AbortError");
+  expect(chats.has("b")).toBe(true);
+});

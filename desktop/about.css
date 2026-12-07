@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f8f7f4, #1b1d21);
+  --paper: light-dark(#fff, #23262c);
+  --text: light-dark(#20242a, #eff2f6);
+  --quiet: light-dark(#535d66, #b7c0cb);
+  --border: light-dark(#dddeda, #414650);
+  --highlight: light-dark(#e2eeef, #273b43);
+  --link: light-dark(#21454c, #d0e8ee);
+  --focus: light-dark(#286678, #a3d8eb);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text);
+  background: var(--page);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { max-width: 410px; margin: auto; padding: 18px clamp(16px, 7vw, 30px) 16px; }
+header { text-align: center; }
+#mark { display: block; margin: 0 auto 7px; object-fit: contain; }
+h1 { margin: 0; font-size: 28px; font-weight: 680; line-height: 1.1; letter-spacing: -.03em; }
+p { margin: 5px auto 0; max-width: 31ch; color: var(--quiet); font-size: 13px; text-wrap: balance; }
+:root:lang(ja) p { max-width: 100%; }
+.version-line { margin-top: 4px; }
+.version-line .mono { color: var(--text); }
+#build-line { max-width: none; margin-top: 9px; text-align: center; font-size: 12px; }
+.mono { font: 500 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+#build { white-space: nowrap; }
+nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+nav a {
+  flex: 1 1 auto; display: grid; place-items: center; min-height: 36px; padding: 6px 12px;
+  text-align: center; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--paper); color: var(--text); text-decoration: none; font-weight: 550;
+}
+nav a:first-child { background: var(--highlight); color: var(--link); }
+nav a:hover { border-color: var(--focus); color: var(--link); }
+nav a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+footer { margin-top: 10px; text-align: center; font-size: 12px; color: var(--quiet); }
+footer span:first-child { margin: 0 3px; }

@@ -28,7 +28,7 @@ it("discovers only 1.0 JSONRPC through origin well-known or an explicit JSON car
   expect(fetcher.mock.calls[0][1]).toMatchObject({ redirect: "manual", credentials: "omit", headers: { "A2A-Version": "1.0" } });
 });
 
-it.each(["file:///tmp/x", `${origin}/?`, `${origin}/#`, `https://user:pass@fixture.invalid`, `${origin}/white space`])("rejects unsafe endpoint before fetch: %s", async endpoint => {
+it.each(["file:///tmp/x", `${origin}/?`, `${origin}/#`, `https://fixture:fixture@example.invalid`, `${origin}/white space`])("rejects unsafe endpoint before fetch: %s", async endpoint => {
   await expect(discoverA2A(endpoint)).rejects.toMatchObject({ code: "A2A_INVALID_URL" }); expect(fetcher).not.toHaveBeenCalled();
 });
 

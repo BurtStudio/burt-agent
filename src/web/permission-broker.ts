@@ -91,7 +91,7 @@ export class PermissionBroker {
     sessionId: string,
     toolName: string,
     summary: string,
-    meta: Pick<PendingPermission, "kind" | "runId" | "agentId" | "agentName" | "title" | "reason" | "rule" | "impact"> = {},
+    { oneTime = false, ...meta }: Pick<PendingPermission, "kind" | "runId" | "agentId" | "agentName" | "title" | "reason" | "rule" | "impact"> & { oneTime?: boolean } = {},
   ): { info: PendingPermission; reply: Promise<PermissionReply> } {
     const rule: PermissionRuleSnapshot = meta.rule ?? { source: "unknown", action: "ask", ...(meta.reason ? { reason: meta.reason } : {}) };
     const impact: PermissionImpact = meta.impact ?? { kind: "unknown", filesKnown: false, files: [] };
@@ -99,7 +99,7 @@ export class PermissionBroker {
       id: randomUUID(), sessionId, toolName, summary, createdAt: Date.now(), ...meta,
       rule: Object.freeze({ ...rule }),
       impact: Object.freeze({ ...impact, files: Object.freeze([...impact.files]) }),
-      scopes: Object.freeze<PermissionScope[]>(meta.kind ? ["once"] : meta.runId && meta.agentId ? ["once", "run", "session"] : ["once", "session"]),
+      scopes: Object.freeze<PermissionScope[]>(oneTime || meta.kind ? ["once"] : meta.runId && meta.agentId ? ["once", "run", "session"] : ["once", "session"]),
     });
     const reply = new Promise<PermissionReply>((resolve) => {
       const timer = setTimeout(() => this.settle(info.id, DENY_ONCE, "timeout"), this.timeoutMs);

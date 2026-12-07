@@ -15,7 +15,7 @@ export function initWorkspaceReviews({ getEditor, getTab, isSplit = () => false 
   let zoneEditor = null, zoneIds = [], zones = [], signature = "", closeMenu = () => {};
   const assignees = new Map();
   const sidebar = document.getElementById("workspace-members"), outside = document.getElementById("reviews-outside-diff"), pager = document.getElementById("review-pagination");
-  const currentFile = () => { const tab = getTab(); return tab?.diff ? tab.path.slice(5) : tab?.path; };
+  const currentFile = () => getTab()?.file;
   const scope = () => selectedRun || activity?.run.id || "";
   const visible = () => active && !document.hidden;
   function markFiles() {

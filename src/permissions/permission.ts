@@ -20,6 +20,7 @@ import type { PermissionBehavior, PermissionDecision } from "../core/tool.js";
 /** How the permission system operates for the session. */
 export type PermissionMode =
   | "normal"        // Default: ask for write/exec, allow reads
+  | "auto"          // Auto-approve rule-level asks while honoring denials
   | "permissive"    // Allow everything (--dangerously-skip-permissions)
   | "strict";       // Ask for everything including reads
 
@@ -91,6 +92,9 @@ export function explainPermission(
   const runOverride = context.runOverrides?.get(toolName);
   if (runOverride) {
     return { decision: { behavior: runOverride }, ruleIndex: null, source: "run" };
+  }
+  if (context.mode === "auto" && (!rule || rule.behavior === "ask")) {
+    return { decision: { behavior: "allow" }, ruleIndex: null, source: "mode" };
   }
   if (rule) {
     return { decision: { behavior: rule.behavior, message: rule.reason }, ruleIndex, source: "rule" };

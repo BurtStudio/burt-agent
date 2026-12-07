@@ -49,11 +49,26 @@ export type ContentBlock =
   | ThinkingBlock
   | ImageBlock;
 
+export interface ChatReference {
+  sessionId: string;
+  title: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface ChatLink { sessionId: string; title: string; exchangeId: string }
+
 export interface Message {
   role: Role;
   content: string | ContentBlock[];
+  /** Milliseconds since the epoch when the web chat received or started this message. */
+  createdAt?: number;
   /** Display-only provenance, persisted with the turn; provider adapters omit it. */
   model?: string;
+  /** Quotes explicitly attached to a user message from other chats in its project. */
+  chatReferences?: ChatReference[];
+  /** The other conversation in a completed same-project question and answer. */
+  chatLink?: ChatLink;
 }
 
 export interface AssistantMessage extends Message {
@@ -135,6 +150,7 @@ export type QueryEvent =
   | ToolInputDeltaEvent
   | ToolResultEvent
   | MessageCompleteEvent
+  | { type: "usage_report"; usage?: CostInfo }
   | TurnCompleteEvent
   | ErrorEvent;
 

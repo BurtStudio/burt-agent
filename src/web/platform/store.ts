@@ -15,7 +15,7 @@ import type { SandboxPolicy } from "./sandbox.js";
 interface Statement { run(...p: unknown[]): { changes?: number | bigint; lastInsertRowid?: number | bigint }; get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; }
 interface Database { exec(sql: string): void; prepare(sql: string): Statement; close(): void; }
 
-export type AgentAdapter = "builtin" | "http" | "cli" | "a2a";
+export type AgentAdapter = "builtin" | "http" | "cli" | "a2a" | "local";
 export type PermissionLevel = "readonly" | "confirm" | "auto";
 export const ALL_TOOLS = ["file_read", "grep", "glob", "file_write", "file_edit", "bash", "web_fetch", "remember", "use_skill", "review_comment", "preview_check", "plugins"] as const;
 export const READ_TOOLS = ["file_read", "grep", "glob", "web_fetch", "use_skill", "review_comment", "preview_check"];
@@ -72,7 +72,7 @@ export interface ReviewComment {
   severity: "info" | "warning" | "error"; status: "open" | "applied" | "dismissed"; taskId: string; createdAt: number; updatedAt?: number;
 }
 export interface ReviewQuery { file?: string; runId?: string; status?: ReviewComment["status"] | "all"; limit?: number; cursor?: string; now?: number }
-export interface WorkspaceChange { seq: number; type: "activity" | "review_comment" | "review_status" | "run_event"; runId?: string; reason?: string; file?: string; reviewId?: string; openCount?: number; runOpenCount?: number; eventSeq?: number; eventType?: string }
+export interface WorkspaceChange { seq: number; type: "activity" | "review_comment" | "review_status" | "run_event" | "chat_history"; runId?: string; reason?: string; file?: string; reviewId?: string; openCount?: number; runOpenCount?: number; eventSeq?: number; eventType?: string; sessionId?: string }
 
 const json = (v: unknown) => JSON.stringify(v);
 const parse = <T>(v: unknown, fallback: T): T => { try { return JSON.parse(String(v)) as T; } catch { return fallback; } };
@@ -114,6 +114,7 @@ export class PlatformStore {
     this.changed({ type: "activity", reason: "permission", ...(runId ? { runId } : {}) });
   }
   integrationsChanged(reason: "channels" | "integrations" = "channels"): void { this.changed({ type: "activity", reason }); }
+  chatHistoryChanged(sessionId: string): void { this.changed({ type: "chat_history", sessionId }); }
   private revision = 0;
   get workspaceRevision(): number { return this.revision; }
   subscribe(listener: (event: WorkspaceChange) => void): () => void {
@@ -133,6 +134,7 @@ export class PlatformStore {
       CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, ref_id TEXT NOT NULL, status TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '');
       CREATE TABLE IF NOT EXISTS run_events (run_id TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, agent_id TEXT NOT NULL, type TEXT NOT NULL, text TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (run_id, seq));
+      CREATE INDEX IF NOT EXISTS run_events_by_time ON run_events(at);
       CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS review_comments (id TEXT PRIMARY KEY, file TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -333,7 +335,7 @@ export class PlatformStore {
       || (patch.summary !== undefined && patch.summary !== r.summary)) this.changed({ type: "activity", runId: id, reason: "run" });
   }
   getRun(id: string): Run | null {
-    const r = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    const r = this.db.prepare("SELECT * FROM runs WHERE id = ? AND (kind != 'chat' OR ref_id != '')").get(id) as Record<string, unknown> | undefined;
     return r ? this.mapRun(r) : null;
   }
   /** Latest direct group discussion or task assigned to the group; unrelated history never limits the lookup. */
@@ -353,7 +355,20 @@ export class PlatformStore {
     return this.appendEvent(runId, "user", "message", prompt, { initial: true });
   }
   listRuns(limit = 100): Run[] {
-    return (this.db.prepare("SELECT * FROM runs ORDER BY started_at DESC LIMIT ?").all(limit) as Record<string, unknown>[]).map((r) => this.mapRun(r));
+    return (this.db.prepare("SELECT * FROM runs WHERE kind != 'chat' OR ref_id != '' ORDER BY started_at DESC LIMIT ?").all(limit) as Record<string, unknown>[]).map((r) => this.mapRun(r));
+  }
+  /** Keep accounting events while discarding the deleted chat's run content. */
+  clearChatRuns(sessionId: string): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("DELETE FROM run_events WHERE type NOT IN ('usage', 'usage_unavailable') AND run_id IN (SELECT id FROM runs WHERE kind = 'chat' AND ref_id = ?)").run(sessionId);
+      this.db.prepare("UPDATE runs SET title = '', summary = '', ref_id = '' WHERE kind = 'chat' AND ref_id = ?").run(sessionId);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    this.changed({ type: "activity", reason: "run" });
   }
   private mapRun(r: Record<string, unknown>): Run {
     return { id: String(r.id), kind: r.kind as RunKind, title: String(r.title), refId: String(r.ref_id), status: r.status as RunStatus, startedAt: Number(r.started_at),
@@ -373,18 +388,42 @@ export class PlatformStore {
     const value = json(b), previous = this.kvGet("budget"); this.kvSet("budget", value);
     if (value !== previous) this.changed({ type: "activity", reason: "budget" });
   }
+  /** Latest recorded run per conversation, including ones stopped before a restart. */
+  chatRunStatuses(): Map<string, RunStatus> {
+    const rows = this.db.prepare(
+      "SELECT ref_id, status FROM runs WHERE kind = 'chat' ORDER BY started_at ASC, rowid ASC",
+    ).all() as { ref_id: string; status: RunStatus }[];
+    return new Map(rows.map(row => [row.ref_id, row.status]));
+  }
+
   /** What one workspace chat session has cost so far (all its recorded chat runs). */
   sessionCost(sessionId: string): { usd: number; tokens: number; input: number; output: number } {
     const r = this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c, COALESCE(SUM(input_tokens), 0) AS i, COALESCE(SUM(output_tokens), 0) AS o FROM runs WHERE kind = 'chat' AND ref_id = ?").get(sessionId) as { c: number; i: number; o: number };
     return { usd: Number(r.c), tokens: Number(r.i) + Number(r.o), input: Number(r.i), output: Number(r.o) };
   }
   spentSince(since: number): number {
-    const r = this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE started_at >= ?").get(since) as { s: number };
-    return Number(r.s);
+    return this.spendSummarySince(since).spentToday;
+  }
+  /** Use the time the model reported usage, including when a run spans midnight. */
+  spendSummarySince(since: number): { spentToday: number; costKnown: boolean; usageKnown: boolean; inputTokens: number; outputTokens: number; runCount: number; reportedCalls: number } {
+    const row = this.db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN type = 'usage' THEN json_extract(data, '$.cost') END), 0) AS spentToday,
+      COALESCE(SUM(CASE WHEN type = 'usage' THEN COALESCE(json_extract(data, '$.input'), 0) +
+        COALESCE(json_extract(data, '$.cacheRead'), 0) + COALESCE(json_extract(data, '$.cacheWrite'), 0) END), 0) AS inputTokens,
+      COALESCE(SUM(CASE WHEN type = 'usage' THEN json_extract(data, '$.output') END), 0) AS outputTokens,
+      COUNT(DISTINCT run_id) AS runCount,
+      COUNT(CASE WHEN type = 'usage' THEN 1 END) AS reportedCalls,
+      COUNT(CASE WHEN type = 'usage' AND json_type(data, '$.cost') IN ('real', 'integer') THEN 1 END) AS pricedCalls,
+      COUNT(CASE WHEN type <> 'usage' OR json_extract(data, '$.usageUnknown') = 1 THEN 1 END) AS missingUsage
+      FROM run_events WHERE at >= ? AND (type IN ('usage', 'usage_unavailable') OR json_extract(data, '$.usageUnknown') = 1)`)
+      .get(since) as { spentToday: number; inputTokens: number; outputTokens: number; runCount: number;
+        reportedCalls: number; pricedCalls: number; missingUsage: number };
+    const { pricedCalls, missingUsage, ...summary } = row;
+    return { ...summary, usageKnown: missingUsage === 0, costKnown: missingUsage === 0 && summary.reportedCalls === pricedCalls };
   }
   /** An unknown price is distinct from a known zero-dollar cost. */
   costKnownSince(since: number): boolean {
-    return !this.db.prepare("SELECT 1 FROM run_events WHERE at >= ? AND ((type = 'usage' AND json_type(data, '$.cost') IS NULL) OR json_extract(data, '$.usageUnknown') = 1) LIMIT 1").get(since);
+    return this.spendSummarySince(since).costKnown;
   }
   /** A message when today's spend has reached the daily budget, otherwise null. */
   overBudget(): string | null {

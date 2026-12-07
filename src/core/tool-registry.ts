@@ -6,7 +6,7 @@
  * - assembleToolPool()  → merge built-ins with external (MCP) tools
  */
 
-import type { Tool, ToolUseContext } from "./tool.js";
+import type { Tool } from "./tool.js";
 import type { ToolSchema } from "./types.js";
 
 // ---------------------------------------------------------------------------

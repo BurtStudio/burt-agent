@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { getGitStatus, gitAdd, gitCommit, gitDiff, gitLog } from "../web/git.js";
+import { getGitStatus, gitAdd, gitCommit, gitDiff, gitLogPage } from "../web/git.js";
 import { workspaceSearch } from "../web/search.js";
 let root: string;
 beforeEach(() => {
@@ -43,5 +43,5 @@ it("keeps shell metacharacters literal in authorized Git file and message operat
   await gitAdd(root, [name]); await gitCommit(root, "$(touch message-injected)");
   expect(existsSync(join(root, "injected"))).toBe(false);
   expect(existsSync(join(root, "message-injected"))).toBe(false);
-  expect((await gitLog(root, 1))[0].subject).toBe("$(touch message-injected)");
+  expect((await gitLogPage(root, 1)).log[0].subject).toBe("$(touch message-injected)");
 });

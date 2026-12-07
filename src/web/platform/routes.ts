@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
 import type http from "node:http";
 import { extname, relative, resolve } from "node:path";
 import { createPermissionContext, explainPermission } from "../../permissions/permission.js";
@@ -38,6 +38,8 @@ import { eventOnlyEnvironment, type IntegrationService } from "./integrations.js
 import { channelCatalog } from "./channel-adapters.js";
 import { approvePanels, approvedPanel, availablePanels, panelContext, panelReview, revokePanels, PANEL_CSP } from "./panels.js";
 import { installCatalog, readCatalog } from "./catalog.js";
+import { configuredAgentBrand } from "../agent-brand.js";
+import { connectionState, isLocalAgent, loadLocalConnections } from "../local-agent-connections.js";
 
 export interface PlatformDeps {
   store: PlatformStore;
@@ -45,6 +47,7 @@ export interface PlatformDeps {
   env: RunEnv;
   broker: PermissionBroker;
   providers: ProviderStore | null;
+  sharedModels?: boolean;
   a2aCredentials?: A2ACredentialStore | null;
   integrations?: IntegrationService | null;
   cwd: string;
@@ -52,6 +55,7 @@ export interface PlatformDeps {
   catalogFile?: string;
   readJsonBody: (req: http.IncomingMessage, maxBytes?: number) => Promise<unknown>;
   lastContext: (sessionId?: string) => Record<string, unknown> | null;
+  defaultAgentModel?: () => { providerId: string; model: string } | null;
 }
 
 type Res = http.ServerResponse;
@@ -80,9 +84,9 @@ export function publish(ev: { runId: string }): void {
   for (const res of listeners.get(ev.runId) ?? []) res.write(`data: ${JSON.stringify(ev)}\n\n`);
 }
 
-function agentFromBody(body: Record<string, unknown>, prev: Agent | null): Agent {
+function agentFromBody(body: Record<string, unknown>, prev: Agent | null, localAgentDataDir?: string): Agent {
   const adapter = (body.adapter ?? prev?.adapter ?? "builtin") as Agent["adapter"];
-  if (!["builtin", "http", "cli", "a2a"].includes(adapter)) throw new BadRequest("Unknown adapter");
+  if (!["builtin", "http", "cli", "a2a", "local"].includes(adapter)) throw new BadRequest("Unknown adapter");
   const permission = (body.permission ?? prev?.permission ?? "confirm") as PermissionLevel;
   if (!PERMISSIONS.includes(permission)) throw new BadRequest("Unknown permission level");
   const tools = Array.isArray(body.tools) ? body.tools.filter((t): t is string => typeof t === "string" && (ALL_TOOLS as readonly string[]).includes(t)) : (prev?.tools ?? ["file_read", "grep", "glob"]);
@@ -90,6 +94,7 @@ function agentFromBody(body: Record<string, unknown>, prev: Agent | null): Agent
   if (adapter === "http" && endpoint && !/^https?:\/\//.test(endpoint)) throw new BadRequest("HTTP endpoint must start with http:// or https://");
   if (adapter === "cli" && endpoint) splitCommand(endpoint);
   if (adapter === "a2a") a2aOrigin(endpoint);
+  if (adapter === "local" && (!localAgentDataDir || !isLocalAgent(endpoint) || prev?.builtin)) throw new BadRequest("Select a local OpenClaw or Hermes connection");
   const num = (v: unknown, d: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : d);
   return {
     id: prev?.id ?? "", name: body.name !== undefined ? str(body.name, 40, "name", true) : prev!.name,
@@ -232,7 +237,11 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
     // ---------------------------------------------------------- agents
     if (seg[0] === "agents") {
       const id = seg[1];
-      const view = (agent: Agent) => ({ ...agent, ...(agent.adapter === "a2a" ? { a2aAuth: d.a2aCredentials?.view(agent.id, agent.endpoint) ?? { configured: false, headerNames: [] } } : {}) });
+      const fallback = d.defaultAgentModel?.() ?? null;
+      const view = (agent: Agent) => ({
+        ...agent, brand: configuredAgentBrand(agent, fallback, d.providers?.connection(agent.providerId)?.defaultModel),
+        ...(agent.adapter === "a2a" ? { a2aAuth: d.a2aCredentials?.view(agent.id, agent.endpoint) ?? { configured: false, headerNames: [] } } : {}),
+      });
       const saveAuth = (agent: Agent, b: Record<string, unknown>) => {
         if (b.a2aHeaders === undefined) return;
         if (agent.adapter !== "a2a") throw new BadRequest("A2A headers require an A2A agent");
@@ -242,7 +251,7 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
       if (!id && method === "GET") return send(res, 200, { agents: d.store.listAgents().map(view), tools: ALL_TOOLS }), true;
       if (!id && method === "POST") {
         const b = await body();
-        const a = agentFromBody(b, null);
+        const a = agentFromBody(b, null, d.env.localAgentDataDir);
         a.id = (typeof b.id === "string" && ID.test(b.id) && !d.store.getAgent(b.id)) ? b.id : `agent-${randomUUID().slice(0, 6)}`;
         saveAuth(a, b);
         return send(res, 201, { agent: view(d.store.saveAgent(a)) }), true;
@@ -250,7 +259,7 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
       const prev = id ? d.store.getAgent(id) : null;
       if (!prev) return send(res, 404, { error: "Unknown agent" }), true;
       if (method === "PUT" && !seg[2]) {
-        const b = await body(), next = { ...agentFromBody(b, prev), id };
+        const b = await body(), next = { ...agentFromBody(b, prev, d.env.localAgentDataDir), id };
         saveAuth(next, b);
         return send(res, 200, { agent: view(d.store.saveAgent(next)) }), true;
       }
@@ -261,6 +270,16 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
         return res.writeHead(204).end(), true;
       }
       if (method === "POST" && seg[2] === "health") {
+        if (prev.adapter === "local") {
+          const dir = d.env.localAgentDataDir;
+          const source = prev.endpoint;
+          const state = dir && isLocalAgent(source)
+            ? await loadLocalConnections(dir).then(config => connectionState(source, config, dir)).catch(() => "unavailable")
+            : "unavailable";
+          const detail = state === "ready" ? "Local connection ready" : state === "authentication"
+            ? "Update the OpenClaw credential in Local setup" : "Check this agent in Local setup";
+          return send(res, 200, { ok: state === "ready", detail }), true;
+        }
         if (prev.adapter === "a2a") {
           const controller = new AbortController(), abort = () => controller.abort();
           res.once("close", abort);
@@ -277,7 +296,9 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
         }
         if (prev.adapter === "http") {
           if (!prev.endpoint) return send(res, 200, { ok: false, detail: "No endpoint configured" }), true;
-          const key = prev.providerId && d.providers?.get(prev.providerId)?.configured ? d.providers.resolveKey(prev.providerId) : "";
+          const key = prev.providerId && d.providers?.get(prev.providerId)?.configured
+            ? d.sharedModels ? d.providers.keyForEndpoint(prev.providerId, prev.endpoint) : d.providers.resolveKey(prev.providerId)
+            : "";
           const r = await probeModels("openai", prev.endpoint, key);
           return send(res, 200, { ok: r.ok, detail: r.ok ? `${r.models.length} models` : r.error }), true;
         }
@@ -506,12 +527,13 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
     if (seg[0] === "context" && method === "GET") {
       const start = new Date(); start.setHours(0, 0, 0, 0);
       const usage = d.store.usageSince(start.getTime()).map((u) => ({ ...u, name: d.store.getAgent(u.agentId)?.name ?? u.agentId }));
+      const { spentToday, costKnown } = d.store.spendSummarySince(start.getTime());
       const b = d.store.budget();
       const sid = url.searchParams.get("sessionId") ?? "";
       const okSid = /^[A-Za-z0-9_-]{1,128}$/.test(sid);
       const summary = okSid ? JSON.parse(d.store.kvGet(`session_summary:${sid}`) ?? "null") : null;
       const session = okSid ? d.store.sessionCost(sid) : null;
-      return send(res, 200, { context: d.lastContext(url.searchParams.get("sessionId") || undefined), usage, spentToday: d.store.spentSince(start.getTime()), costKnown: d.store.costKnownSince(start.getTime()), budget: b, summary, session }), true;
+      return send(res, 200, { context: d.lastContext(url.searchParams.get("sessionId") || undefined), usage, spentToday, costKnown, budget: b, summary, session }), true;
     }
 
     // ---------------------------------------------------------- reply language
@@ -543,7 +565,11 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
     // ---------------------------------------------------------- prices & budget
     if (seg[0] === "pricing") {
       const start = new Date(); start.setHours(0, 0, 0, 0);
-      if (method === "GET") return send(res, 200, { prices: priceTable(d.store.prices()), budget: d.store.budget(), spentToday: d.store.spentSince(start.getTime()), costKnown: d.store.costKnownSince(start.getTime()) }), true;
+      const pricing = () => {
+        const { spentToday, costKnown } = d.store.spendSummarySince(start.getTime());
+        return { prices: priceTable(d.store.prices()), budget: d.store.budget(), spentToday, costKnown };
+      };
+      if (method === "GET") return send(res, 200, pricing()), true;
       if (method === "PUT") {
         const b = await body();
         if (b.prices !== undefined) {
@@ -562,7 +588,7 @@ export async function handlePlatform(req: http.IncomingMessage, res: Res, url: U
           const n = (x: unknown) => { const v = Number(x ?? 0); if (!Number.isFinite(v) || v < 0 || v > 1_000_000) throw new BadRequest("Budget must be a non-negative number"); return v; };
           d.store.setBudget({ dailyUsd: n(o.dailyUsd), perTaskUsd: n(o.perTaskUsd) });
         }
-        return send(res, 200, { prices: priceTable(d.store.prices()), budget: d.store.budget(), spentToday: d.store.spentSince(start.getTime()), costKnown: d.store.costKnownSince(start.getTime()) }), true;
+        return send(res, 200, pricing()), true;
       }
       return res.writeHead(405).end(), true;
     }

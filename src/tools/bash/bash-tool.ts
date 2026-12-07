@@ -79,7 +79,7 @@ Avoid interactive commands that require user input. Prefer non-interactive alter
       context.abortSignal,
     );
 
-    return { data: result };
+    return { data: result, isError: result.exitCode !== 0 };
   },
 
   formatResult(output: BashOutput, _toolUseId: string): string {

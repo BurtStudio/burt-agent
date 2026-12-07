@@ -7,6 +7,7 @@
  * tool call is never separated from its result.
  */
 import type { Message } from "../core/types.js";
+import { withChatReferences } from "../core/chat-references.js";
 
 export interface SessionSummary {
   at: number;
@@ -44,7 +45,7 @@ function textOfBlock(b: Message["content"] extends string | (infer B)[] ? B : ne
 
 /** Plain-text transcript of the given messages, capped to `max` characters (keeps the end). */
 export function transcript(messages: Message[], max = 60_000): string {
-  const lines = messages.map((m) => {
+  const lines = messages.map(withChatReferences).map((m) => {
     const body = typeof m.content === "string" ? m.content : m.content.map((b) => textOfBlock(b)).filter(Boolean).join("\n");
     return `${m.role === "user" ? "USER" : "ASSISTANT"}: ${body}`;
   });

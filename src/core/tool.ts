@@ -40,6 +40,8 @@ export interface PermissionDecision {
 
 export interface ToolResult<T = unknown> {
   data: T;
+  /** A failed operation can still return structured output for the model. */
+  isError?: boolean;
   /** Extra messages to inject into the conversation. */
   newMessages?: Message[];
 }
