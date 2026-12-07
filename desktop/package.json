@@ -1,9 +1,9 @@
 {
   "name": "burt-desktop",
   "productName": "Burt",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
-  "description": "Burt desktop shell for macOS (local, unsigned Apple Silicon build)",
+  "description": "Burt desktop for macOS on Apple Silicon",
   "author": "BurtStudio",
   "license": "MIT",
   "type": "module",
@@ -75,7 +75,7 @@
     "afterPack": "scripts/after-pack.cjs"
   },
   "engines": {
-    "node": "24.22.1",
+    "node": "26.13.1",
     "npm": "12.2.1"
   },
   "packageManager": "npm@12.2.1"

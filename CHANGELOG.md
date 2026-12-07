@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## [0.0.2] - 2026-12-07
 
 - Add desktop project management, project and chat renaming, project agents, and direct chats.
 - Improve desktop settings, chat activity, Git history, and local schedule views.
 - Support searching an Obsidian folder during chats and confirming updates to Markdown notes.
 - Add an iPhone client for a reachable HTTPS Burt server and optional authenticated desktop access through Tailscale.
+
+- Publish an Apple Silicon macOS installer with the source release.
 
 ## [0.0.1] - 2026-11-21
 

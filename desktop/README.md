@@ -2,7 +2,7 @@
 
 The desktop app embeds the Burt web workspace and starts its backend on loopback with a per-launch administrator credential. It stores profiles and conversations under `~/Library/Application Support/Burt/`. On first launch, select a project folder and configure a model in Settings.
 
-The v0.0.1 build targets Apple Silicon. Its bundle declares macOS 13.0 as the minimum. The development build uses ad-hoc signatures and has no Apple notarization ticket or automatic updater.
+The Mac installer is available from [GitHub Releases](https://github.com/BurtStudio/burt-agent/releases). It targets Apple Silicon and uses ad-hoc signatures. Apple has not notarized this build.
 
 ## Build on Apple Silicon
 
@@ -19,6 +19,6 @@ The build writes a DMG and a `.app` bundle to `desktop/release/`. It packages th
 
 ## Installation
 
-On a compatible Mac, mount your installer DMG and drag `Burt.app` into Applications. Open Burt and choose a project. Model keys and chat history are stored separately on each Mac.
+On a compatible Mac, mount the installer DMG and drag `Burt.app` into Applications. Open Burt and choose a project. Model keys and chat history are stored separately on each Mac.
 
 The editor and terminal load Monaco and xterm from a CDN. Changing project folders restarts the backend. Quit Burt to stop the backend.

@@ -1,3 +1,4 @@
+import { VERSION } from "../../version.js";
 /**
  * Plugin runtime: tools contributed by enabled plugins.
  *
@@ -146,7 +147,7 @@ export class McpClient {
     const fail = (e: Error) => { for (const [id, p] of this.pending) { clearTimeout(p.timer); p.reject(e); this.pending.delete(id); } };
     child.on("error", (e) => fail(e));
     child.on("close", () => fail(new Error("MCP server exited")));
-    await this.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "burt", version: "0.0.1" } });
+    await this.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "burt", version: VERSION } });
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     const r = (await this.request("tools/list")) as { tools?: McpTool[] };
     return (r.tools ?? []).filter((t) => t && typeof t.name === "string" && NAME_RE.test(t.name)).slice(0, 64);

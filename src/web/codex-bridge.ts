@@ -1,3 +1,4 @@
+import { VERSION } from "../version.js";
 import { randomUUID } from "node:crypto";
 import { CodexRpc, connectCodexTransport, type CodexNotification, type RpcId } from "./codex-rpc.js";
 import { commandActivity } from "./tool-activity.js";
@@ -56,7 +57,7 @@ export class CodexBridge {
     if (this.closing) { transport.close(); throw new Error("CODEX_DISCONNECTED"); }
     const rpc = new CodexRpc(transport, message => this.onMessage(message), () => this.disconnected());
     try {
-      await rpc.call("initialize", { clientInfo: { name: "burt", title: "Burt", version: "0.0.1" } });
+      await rpc.call("initialize", { clientInfo: { name: "burt", title: "Burt", version: VERSION } });
       rpc.send({ method: "initialized", params: {} });
       this.rpc = rpc;
       return rpc;

@@ -1,6 +1,6 @@
 {
   "name": "burt",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "AI-powered coding assistant for the terminal",
   "type": "module",
   "bin": {
@@ -17,7 +17,7 @@
     "test:watch": "vitest"
   },
   "engines": {
-    "node": "24.22.1",
+    "node": "26.13.1",
     "npm": "12.2.1"
   },
   "keywords": [
