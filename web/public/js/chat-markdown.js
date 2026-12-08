@@ -44,7 +44,7 @@ export function formatChatMarkdown(node) {
   const source = node.textContent;
   if (!source || !/[`*_[<|#>~\n]/.test(source)) return;
   parser ??= import("../assets/marked.js");
-  void parser.then(({ marked }) => {
+  return parser.then(({ marked }) => {
     const fragment = new DocumentFragment();
     for (const token of marked.lexer(source, { gfm: true })) {
       const rendered = render(token);

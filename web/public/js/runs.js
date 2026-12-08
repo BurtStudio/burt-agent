@@ -4,7 +4,7 @@ import { t, tr, formatText } from "./i18n.js";
 import { registerView } from "./views.js";
 import { listenWorkspaceEvents } from "./workspace-events.js";
 import { timeline, diffFiles } from "./console-data.js";
-import { approvalFacts } from "./approval-data.js";
+import { approvalFacts, approvalToolName } from "./approval-data.js";
 import { updateRunRequests } from "./run-requests.js";
 import {
   agentAvatar, statusPill, tokens, duration, ago, eventRow, eventErrorText, emptyState, fill, usd, openTaskPr, reasonText,
@@ -410,7 +410,7 @@ function attentionCard(run, events, requests) {
       actions: [
         button(tr("拒绝", "Deny"), () => answerPermission(request, "deny"), { disabled }),
         button(tr("允许一次", "Allow once"), () => answerPermission(request, "allow"), { disabled }),
-        sessionAllowed ? button(tr("本次会话都允许", "Allow for session"), () => answerPermission(request, "allow", "session"), { disabled }) : null,
+        sessionAllowed && request.toolName ? button(t("perm.allowSession", { tool: approvalToolName(request.toolName) }), () => answerPermission(request, "allow", "session"), { disabled }) : null,
         runAllowed ? button(tr("本次运行内允许此工具", "Allow this tool for this run"), () => answerPermission(request, "allow", "run"), { disabled, title: tr("适用于此智能体在本次运行中对同一工具的后续调用。", "Applies to later calls to this tool by the same agent in this run.") }) : null,
       ],
     }));

@@ -1,5 +1,6 @@
 import { h, icon } from "./api.js";
 import { bindI18n, lang, t } from "./i18n.js";
+import { approvalToolName } from "./approval-data.js";
 
 const states = {
   preparing: "tool.preparing", running: "tool.running", waiting: "tool.waiting", done: "tool.ok",
@@ -60,7 +61,7 @@ export function toolActivityRow(name, action = name === "bash" ? "command" : und
   update(initial, action, initialDetail);
   return { node, update, showDecision(key) {
     decision.hidden = false;
-    bindI18n(decision, key);
+    bindI18n(decision, key, { tool: approvalToolName(name) });
     detailBox.after(decision);
   } };
 }
