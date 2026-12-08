@@ -1,7 +1,6 @@
 import { getJson, h, icon, ICONS, sendJson } from "./api.js";
 import { lang, t, tr } from "./i18n.js";
 import { agentAvatar, duration } from "./ui.js";
-import { formatChatMarkdown } from "./chat-markdown.js";
 import { localSetupLabel, showLocalAgentSetup } from "./local-agent-setup.js";
 
 export const localPages = {
@@ -206,7 +205,6 @@ function showChat(root, id, current, later) {
   const back = h("a", { class: "btn small", href: "#local-agents" }, tr("返回智能体", "Back to Agents"));
   root.replaceChildren(h("section", { class: "local-chat" }, h("header", { class: "local-page-head" }, title, back), log, form));
   let sending = false, busy = false, response, last, waitingSince = 0;
-  let renderedMessages = [];
   let requestError, readError;
   const updateComposer = () => {
     send.disabled = sending || !response || busy || !input.value.trim();
@@ -274,26 +272,12 @@ function showChat(root, id, current, later) {
       agentLabel.textContent = keyName(chat.agent);
       const transcript = JSON.stringify([chat.messages, chat.draft, chat.status]);
       if (transcript !== last) {
-        const messages = chat.draft ? [...chat.messages, { role: "assistant", text: chat.draft }] : chat.messages;
-        // Keep earlier messages in place while a reply streams, including any focused links.
-        let keep = 0;
-        while (keep < messages.length && keep < renderedMessages.length) {
-          const before = renderedMessages[keep], after = messages[keep];
-          if (before.text !== after.text || before.role !== after.role || before.time !== after.time) break;
-          keep++;
-        }
-        const additions = await Promise.all(messages.slice(keep).map(async msg => {
-          const body = h("div", { class: "msg-text" }, h("p", { class: "local-message-plain" }, msg.text));
-          if (msg.role === "assistant") await formatChatMarkdown(body);
-          return h("article", { class: "local-bubble", "data-role": msg.role },
-            msg.role === "assistant" ? h("strong", {}, keyName(chat.agent)) : null, body,
-            msg.time ? h("time", { datetime: new Date(msg.time).toISOString() }, optionalTime(msg.time)) : null);
-        }));
-        if (!current()) return;
         const stick = last === undefined || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-        while (log.childElementCount > keep) log.lastElementChild.remove();
-        log.append(...additions);
-        renderedMessages = messages;
+        const messages = chat.draft ? [...chat.messages, { role: "assistant", text: chat.draft }] : chat.messages;
+        log.replaceChildren(...messages.map(msg => h("article", { class: "local-bubble", "data-role": msg.role },
+          msg.role === "assistant" ? h("strong", {}, keyName(chat.agent)) : null,
+          h("p", {}, msg.text),
+          msg.time ? h("time", { datetime: new Date(msg.time).toISOString() }, optionalTime(msg.time)) : null)));
         if (!messages.length) log.append(h("p", { class: "local-chat-empty muted" }, tr("发一条消息，开始聊天。", "Send a message to start the chat.")));
         if (chat.status === "stopped") log.append(h("div", { class: "local-turn-status" }, status("stopped")));
         if (stick) log.scrollTop = log.scrollHeight;

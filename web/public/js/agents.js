@@ -14,7 +14,6 @@ let selectedId = null;
 let draft = null;
 let draftBaseline = "";
 const drafts = new Map();
-let newRoleTemplate = null;
 let status = null;
 let health = {};
 let kind = "all";
@@ -27,17 +26,6 @@ const visible = () => active && !document.hidden && root() && !root().hidden;
 function cancelCheck() { checkController?.abort(); checkController = null; checkSequence++; for (const [id, result] of Object.entries(health)) if (result.pending) delete health[id]; }
 function pause() { loadController?.abort(); loadController = null; loadSequence++; cancelCheck(); }
 const kindOf = (a) => (a.builtin ? "builtin" : a.adapter === "builtin" ? "custom" : "external");
-const matchesKind = (agent) => kind === "all" || kindOf(agent) === kind;
-
-function visibleSelection(preferred = selectedId) {
-  if (preferred === "" && draft?.id === "" && matchesKind(draft)) return "";
-  const roles = agents.filter(matchesKind);
-  return (roles.find(agent => agent.id === preferred) ?? roles[0])?.id ?? null;
-}
-
-function revealRole(agent) {
-  if (!matchesKind(agent)) kind = kindOf(agent);
-}
 
 const TOOLS = [
   ["file_read", "读文件", "Read files"], ["grep", "搜索内容", "Search"], ["glob", "列文件", "List files"], ["file_write", "写文件", "Write files"],
@@ -54,7 +42,7 @@ function addConnection(template) {
   if (!agentProject) { startNew(template); return; }
   const source = template.icon;
   const existing = agents.find(agent => agent.adapter === "local" && agent.endpoint === source);
-  if (existing) { revealRole(existing); select(existing.id); return; }
+  if (existing) { select(existing.id); return; }
   startNew({ ...template, adapter: "local", endpoint: source, model: "" });
 }
 
@@ -66,7 +54,8 @@ async function load(keep) {
     const [a, p] = await Promise.all([getJson("/api/agents", { signal: controller.signal }), getJson("/api/providers", { signal: controller.signal }).catch(() => ({ providers: [] }))]);
     if (controller.signal.aborted || ticket !== loadSequence || !visible()) return;
     agents = a.agents; providers = p.providers.filter(x => x.configured);
-    select(visibleSelection(keep ?? selectedId), true);
+    const id = !keep && draft?.id === "" ? null : [keep, selectedId, agents[0]?.id].find(value => agents.some(agent => agent.id === value));
+    select(id, true);
   } catch (e) { if (e.name !== "AbortError" && ticket === loadSequence && visible()) { status = { ok: false, text: e.message }; render(); } }
 }
 
@@ -85,24 +74,21 @@ function select(id, keepStatus) {
   const a = agents.find((x) => x.id === id);
   const saved = a ? editable(a) : null;
   draftBaseline = JSON.stringify(saved);
-  draft = drafts.get(id) ?? saved;
+  draft = drafts.get(id ?? "") ?? saved;
   if (!keepStatus) status = null;
   render();
 }
 
 function startNew(tpl) {
   loadController?.abort(); loadSequence++; cancelCheck(); clearA2aDraft();
-  rememberDraft();
-  const template = tpl?.icon ?? null;
-  const previous = template === newRoleTemplate ? drafts.get("") : null;
-  newRoleTemplate = template;
-  selectedId = "";
-  draft = previous ?? { id: "", name: tpl?.name ?? tr("新角色", "New role"), role: tpl?.role ?? "", prompt: tpl?.prompt ?? "", adapter: tpl?.adapter ?? "builtin", endpoint: tpl?.endpoint ?? "", providerId: "", model: tpl?.model ?? "",
+  rememberDraft(); drafts.delete("");
+  selectedId = null;
+  draft = { id: "", name: tpl?.name ?? tr("新角色", "New role"), role: tpl?.role ?? "", prompt: tpl?.prompt ?? "", adapter: tpl?.adapter ?? "builtin", endpoint: tpl?.endpoint ?? "", providerId: "", model: tpl?.model ?? "",
     tools: tpl?.tools ?? ["file_read", "grep", "glob"], permission: tpl?.permission ?? "confirm", maxTurns: 25, maxTokens: 400000, color: tpl?.color ?? "#E7E5E4", icon: tpl?.icon ?? "", builtin: false, enabled: true, previewCheck: false, previewFixRounds: 2, previewEntry: "", previewDesign: "" };
   draftBaseline = JSON.stringify(draft);
   status = tpl && tpl.adapter !== "local" ? { ok: true, text: tr("模板已填好：确认地址或命令后保存。端口与命令是常见默认值，请以你本机实际配置为准。", "Template filled in. Check the endpoint/command (common defaults) before saving.") } : null;
-  revealRole(draft);
-  render();
+  root().querySelector('#agent-grid [aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  renderDetail();
 }
 
 async function save() {
@@ -123,27 +109,20 @@ async function save() {
     if (body.a2aHeaders) { for (const key of Object.keys(body.a2aHeaders)) body.a2aHeaders[key] = ""; delete body.a2aHeaders; }
     clearA2aDraft(); if (visible()) renderDetail();
     const result = await request;
-    const savedRole = result.agent;
-    const index = agents.findIndex(agent => agent.id === savedRole.id);
-    if (index === -1) agents.push(savedRole);
-    else agents[index] = savedRole;
     delete health[result.agent.id];
-    if (drafts.get(sourceId) === source) drafts.delete(sourceId);
+    drafts.delete(sourceId);
     const updatedAfterSave = JSON.stringify(source) !== sent;
     if (updatedAfterSave) { source.id = result.agent.id; drafts.set(source.id, source); }
     if (draft === source) {
       selectedId = result.agent.id;
-      revealRole(savedRole);
       const saved = editable(result.agent);
       draft = updatedAfterSave ? source : saved;
       draftBaseline = JSON.stringify(saved);
       status = { ok: true, text: tr("已保存", "Saved") };
       if (visible()) {
-        render();
+        renderDetail();
         await load(result.agent.id);
       }
-    } else if (visible()) {
-      render();
     }
   } catch (e) { if (draft === source && visible()) { status = { ok: false, text: e.message }; renderDetail(); } }
   finally { saving = false; if (visible()) renderDetail(); }
@@ -241,7 +220,6 @@ function a2aCardDetails(card) {
 function renderDetail() {
   const d = draft;
   const box = document.getElementById("agent-detail");
-  box.hidden = !d;
   if (!d) { box.replaceChildren(); return; }
   const bind = (k, f = (v) => v) => (e) => { d[k] = f(e.target.value); };
   const h0 = health[d.id];
@@ -320,7 +298,7 @@ function adaptersCard() {
   const rows = [["OpenClaw", tr("HTTP · OpenAI 兼容网关", "HTTP · OpenAI-compatible gateway"), tr("可用", "Available")], ["Hermes", tr("CLI · 标准输入输出", "CLI · stdio"), tr("可用", "Available")],
     [tr("任意 OpenAI 兼容服务", "Any OpenAI-compatible service"), "HTTP", tr("可用", "Available")], ["MCP", tr("MCP 服务器", "MCP server"), tr("计划中", "Planned")], ["A2A", "A2A 1.0 · JSON-RPC", tr("可用", "Available")],
     [tr("社区适配器", "Community adapters"), tr("npm 包", "npm packages"), tr("需要版本审批", "Version approval required")]];
-  return h("div", { class: "card", id: "agent-adapters" }, h("h3", {}, tr("接入方式", "Ways to connect")),
+  return h("div", { class: "card" }, h("h3", {}, tr("接入方式", "Ways to connect")),
     h("span", { class: "muted small" }, tr("外部智能体可通过 HTTP、命令行或 A2A 接入任务。A2A 只传文本；远端权限独立，不调用 Burt 工具。", "External agents can join tasks over HTTP, a command line or A2A. A2A exchanges text only; remote permissions are independent and Burt tools are unavailable.")),
     h("table", { class: "rules agent-adapters" }, h("tbody", {}, ...rows.map(([n, how, st]) => h("tr", {}, h("td", {}, h("b", {}, n)), h("td", { class: "muted" }, how), h("td", {}, h("span", { class: `spill ${st === tr("可用", "Available") ? "ok" : "muted"}` }, st)))))));
 }
@@ -339,29 +317,18 @@ function render() {
   updateAgentSections(document.getElementById("project-agent-sections"), "project", agentProject, roleProjects);
   const includeCodex = k => codexAvailable && (k === "all" || k === "external");
   const count = k => agents.filter(a => k === "all" || kindOf(a) === k).length + Number(includeCodex(k));
-  const showCustom = kind === "all" || kind === "custom";
-  document.getElementById("agent-adapters").hidden = kind !== "all" && kind !== "external";
   document.getElementById("agent-kinds").replaceChildren(...[["all", "全部", "All"], ["builtin", "内置", "Built-in"], ["external", "外部", "External"], ["custom", "自定义", "Custom"]].map(([k, zh, en]) =>
-    h("button", { type: "button", role: "tab", class: "subtab", "aria-current": String(kind === k), "aria-selected": String(kind === k), tabindex: kind === k ? "0" : "-1", onclick: () => {
-      if (kind === k) return;
-      kind = k;
-      const next = visibleSelection();
-      if (next === selectedId) render();
-      else select(next);
-      document.querySelector('#agent-kinds [aria-selected="true"]')?.focus({ preventScroll: true });
-    } }, `${tr(zh, en)} · ${count(k)}`)));
+    h("button", { type: "button", role: "tab", class: "subtab", "aria-current": String(kind === k), "aria-selected": String(kind === k), tabindex: kind === k ? "0" : "-1", onclick: () => { kind = k; render(); } }, `${tr(zh, en)} · ${count(k)}`)));
   const codex = includeCodex(kind) ? h("a", { id: "agent-codex", class: "agent-card codex-entry", href: "#agents/codex" },
     h("div", { class: "row" }, codexLogo(40), h("div", { class: "col" }, h("b", {}, "Codex"), h("span", { class: "muted small" }, "OpenAI"))),
     h("span", { class: "small" }, tr("打开 Codex 聊天", "Open Codex chats"))) : null;
-  const createCustom = h("button", { type: "button", class: "agent-card dashed", onclick: () => startNew() },
-    h("b", {}, tr("+ 新建自定义角色", "+ New custom role")), h("span", { class: "muted small" }, tr("基于内置运行时，写一段职责说明即可", "Built-in runtime plus your instructions")));
-  document.getElementById("agent-grid").replaceChildren(...(codex ? [codex] : []), ...agents.filter(matchesKind).map((a) => h("button", { type: "button", class: "agent-card", "aria-pressed": String(a.id === selectedId), onclick: () => select(a.id) },
+  document.getElementById("agent-grid").replaceChildren(...(codex ? [codex] : []), ...agents.filter((a) => kind === "all" || kindOf(a) === kind).map((a) => h("button", { type: "button", class: "agent-card", "aria-pressed": String(a.id === selectedId), onclick: () => select(a.id) },
     h("div", { class: "row" }, agentAvatar(a, 40), h("div", { class: "col" }, h("b", {}, agentText(a, "name")), a.brand?.label ? h("span", { class: "muted small ellipsis", title: a.brand.label }, a.brand.label) : null),
       h("div", { class: "spacer" }), h("span", { class: `dot ${a.enabled ? "on" : ""}` })),
     h("span", { class: "small" }, agentText(a, "role") || "—"),
     h("div", { class: "row wrap" }, h("span", { class: "pill" }, tr(...(ADAPTERS.find((x) => x[0] === a.adapter) ?? ADAPTERS[0]).slice(1))),
       a.adapter === "local" ? null : h("span", { class: "pill" }, a.adapter === "a2a" ? tr("远端权限", "Remote permissions") : tr(...(PERMS.find((x) => x[0] === a.permission) ?? PERMS[1]).slice(1, 3))))),
-  ), ...(showCustom ? [createCustom] : []));
+  ), h("button", { type: "button", class: "agent-card dashed", onclick: () => startNew() }, h("b", {}, tr("+ 新建自定义角色", "+ New custom role")), h("span", { class: "muted small" }, tr("基于内置运行时，写一段职责说明即可", "Built-in runtime plus your instructions"))));
   renderDetail();
 }
 

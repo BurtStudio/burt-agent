@@ -1,8 +1,4 @@
 // Use request-time facts; do not infer command effects or missing file lists.
-export function approvalToolName(name) {
-  return name === "bash" ? "Bash" : name;
-}
-
 export function approvalFacts(request) {
   const impact = request?.impact || {};
   const files = Array.isArray(impact.files) ? [...new Set(impact.files.filter(path => typeof path === "string" && path.trim()).map(path => path.slice(0, 1000)))].slice(0, 20) : [];

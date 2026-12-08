@@ -7,7 +7,6 @@ import { providerName } from "./providers.js";
 import { closeChatReferencePicker, referenceAuthor, showChatReferencePicker } from "./chat-reference-picker.js";
 import { tokenActivity, toolActivityGroup, toolActivityRow } from "./tool-activity.js";
 import { formatChatMarkdown } from "./chat-markdown.js";
-import { approvalToolName } from "./approval-data.js";
 import { showWorkspaceMode } from "./workspace.js";
 import { listenWorkspaceEvents } from "./workspace-events.js";
 
@@ -202,12 +201,10 @@ function agentBlock(model = "", at, pending = false) {
 function permissionCard(request, ev) {
   const memory = ev.toolName === "obsidian_memory";
   const title = memory ? "obsidian.confirm" : "perm.title";
-  const tool = approvalToolName(ev.toolName);
-  const headingId = "permission-heading-" + ev.requestId;
   const status = h("div", { class: "perm-status", role: "status" });
   const actions = h("div", { class: "perm-actions" });
-  const card = h("div", { class: "perm chat-approval", role: "group", "data-tool-name": ev.toolName, "aria-labelledby": headingId },
-    h("div", { class: "perm-head" }, icon(ICONS.shield, 16), bindI18n(h("span", { id: headingId }), title, { tool })),
+  const card = h("div", { class: "perm chat-approval", role: "group", "data-tool-name": ev.toolName, "aria-label": t(title, { tool: ev.toolName }) },
+    h("div", { class: "perm-head" }, icon(ICONS.shield, 16), bindI18n(h("span", {}), title, { tool: ev.toolName })),
     memory ? h("div", { class: "small muted" }, t(ev.impact?.kind === "file-write" ? "obsidian.create" : "obsidian.update", { path: ev.impact?.files?.[0] })) : null,
     h("code", {}, ev.summary ?? ""),
     actions,
@@ -228,8 +225,8 @@ function permissionCard(request, ev) {
   actions.append(
     bindI18n(h("button", { type: "button", class: "btn primary small", onclick: () => choose("allow", "once") }), memory ? "obsidian.save" : "perm.allowOnce"),
   );
-  if (tool && !memory && (!ev.scopes || ev.scopes.includes("session"))) actions.append(
-    bindI18n(h("button", { type: "button", class: "btn small", onclick: () => choose("allow", "session") }), "perm.allowSession", { tool }));
+  if (!memory && (!ev.scopes || ev.scopes.includes("session"))) actions.append(
+    bindI18n(h("button", { type: "button", class: "btn small", onclick: () => choose("allow", "session") }), "perm.allowSession"));
   actions.append(bindI18n(h("button", { type: "button", class: memory ? "btn small" : "btn danger small", onclick: () => choose("deny", "once") }), memory ? "obsidian.skip" : "perm.deny"));
   request.cards.set(ev.requestId, { card, toolUseId: ev.toolUseId });
   return card;

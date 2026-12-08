@@ -265,8 +265,7 @@
 .local-chat-empty { margin: auto; text-align: center; }
 .local-bubble { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .local-bubble[data-role="user"] { align-self: flex-end; max-width: 88%; border-radius: 13px; background: var(--bubble); padding: 8px 12px; }
-.local-bubble > .msg-text { margin-block: 2px; }
-.local-message-plain { margin: 0; }
+.local-bubble p { margin: 2px 0; white-space: pre-wrap; }
 .local-bubble time { color: var(--muted); font-size: 11px; }
 .local-turn-status { align-self: flex-start; }
 .local-composer { width: min(744px, calc(100% - 32px)); align-self: center; margin: 0 0 14px; padding-block: 4px; }
